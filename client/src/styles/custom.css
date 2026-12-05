@@ -1,0 +1,230 @@
+:root {
+  --brand-primary: #0d6efd;
+  --brand-dark: #0a3d62;
+  --brand-accent: #38a169;
+  --brand-bg: #f7f9fc;
+  --brand-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+}
+
+body {
+  background-color: var(--brand-bg);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  color: #2d3748;
+}
+
+.page-loader {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 60vh;
+  font-size: 1.2rem;
+  color: var(--brand-primary);
+}
+
+.hero-section {
+  background: linear-gradient(135deg, #0a3d62 0%, #0d6efd 100%);
+  color: white;
+  padding: 6rem 0 4rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero-section::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 60px;
+  background: var(--brand-bg);
+  clip-path: polygon(0 100%, 100% 100%, 100% 0);
+}
+
+.hero-title {
+  font-weight: 800;
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  margin-bottom: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.hero-subtitle {
+  font-size: clamp(1rem, 2.5vw, 1.25rem);
+  opacity: 0.9;
+  max-width: 600px;
+}
+
+.brand-navbar {
+  background: var(--brand-dark);
+}
+
+.brand-navbar .nav-link,
+.brand-navbar .navbar-brand {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+.brand-navbar .nav-link:hover,
+.brand-navbar .navbar-brand:hover {
+  color: white !important;
+}
+
+.package-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  border: none;
+  box-shadow: var(--brand-card-shadow);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.package-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+
+.package-card .card-img-top {
+  height: 200px;
+  object-fit: cover;
+}
+
+.section-title {
+  font-weight: 700;
+  font-size: 1.75rem;
+  color: var(--brand-dark);
+  margin-bottom: 0.5rem;
+}
+
+.section-subtitle {
+  color: #718096;
+  margin-bottom: 2rem;
+}
+
+.region-badge {
+  background: rgba(13, 110, 253, 0.1);
+  color: var(--brand-primary);
+  font-weight: 600;
+  padding: 0.25rem 0.75rem;
+  border-radius: 20px;
+  font-size: 0.85rem;
+  display: inline-block;
+}
+
+.audience-badge {
+  color: #718096;
+  font-size: 0.85rem;
+}
+
+.capacity-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.capacity-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.meal-day-tab {
+  border-bottom: 3px solid transparent;
+  font-weight: 600;
+}
+
+.meal-day-tab.active {
+  border-bottom-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+.meal-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1rem;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.meal-card:hover {
+  border-color: var(--brand-primary);
+  background: rgba(13, 110, 253, 0.03);
+}
+
+.meal-card.selected {
+  border-color: var(--brand-primary);
+  background: rgba(13, 110, 253, 0.08);
+  box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.2);
+}
+
+.booking-summary-card {
+  background: white;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: var(--brand-card-shadow);
+  position: sticky;
+  top: 100px;
+}
+
+.admin-table th {
+  background: var(--brand-dark);
+  color: white;
+}
+
+.stat-card {
+  border: none;
+  border-radius: 12px;
+  box-shadow: var(--brand-card-shadow);
+  text-align: center;
+}
+
+.stat-card .stat-value {
+  font-size: 2.5rem;
+  font-weight: 800;
+  color: var(--brand-primary);
+}
+
+.stat-card .stat-label {
+  color: #718096;
+  font-size: 0.9rem;
+}
+
+.auth-card {
+  max-width: 480px;
+  margin: 3rem auto;
+  border: none;
+  border-radius: 16px;
+  box-shadow: var(--brand-card-shadow);
+}
+
+.auth-card .card-body {
+  padding: 2.5rem;
+}
+
+.feature-icon {
+  font-size: 2.5rem;
+  color: var(--brand-primary);
+  margin-bottom: 1rem;
+}
+
+.footer-section {
+  background: var(--brand-dark);
+  color: rgba(255, 255, 255, 0.7);
+  padding: 2rem 0;
+  margin-top: 4rem;
+}
+
+.footer-section a {
+  color: rgba(255, 255, 255, 0.7);
+  text-decoration: none;
+}
+
+.footer-section a:hover {
+  color: white;
+}
+
+.fade-in {
+  animation: fadeIn 0.4s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
