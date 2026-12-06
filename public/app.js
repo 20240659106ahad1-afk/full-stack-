@@ -43,6 +43,12 @@ const packagePhotos = {
   'Tea Garden Tour': 'sreemangal-tea-garden.jpg',
   'Haor Adventure': 'tanguar-haor.jpg',
 };
+const mealPhotos = {
+  breakfast: '/images/pexels-omelette-toast.jpg',
+  lunch: '/images/pexels-chicken-curry-rice.jpg',
+  dinner: '/images/pexels-mutton-rezala.jpg',
+  snacks: '/images/pexels-singara.jpg',
+};
 const destinationImage = (name, packageName = '') => `/images/${packagePhotos[packageName] || divisionPhotos[name] || 'kuakata-beach.jpg'}`;
 let me = null, cat = null, toastTimer, quoteTimer;
 const showLoader = () => $('#loader').classList.add('on');
@@ -183,9 +189,9 @@ async function home() {
     ['snacks', 'Snacks', cat.snacks],
   ];
   const mealCards = mealTypes.map(([type, title, items]) => `<article class="meal-card">
-<div class="meal-card-heading"><img class="meal-icon meal-icon-photo" src="/images/meal-${type}.jpg" alt=""><h3>${title}</h3></div>
+<div class="meal-card-heading"><img class="meal-icon meal-icon-photo" src="${mealPhotos[type]}" alt=""><h3>${title}</h3></div>
 <div class="meal-item-list">${items.map(item => `<div class="meal-item">
-<img src="${esc(item.image_url || `/images/meal-${type}.jpg`)}" alt="${esc(item.name)}" loading="lazy">
+<img src="${esc(item.image_url || mealPhotos[type])}" alt="${esc(item.name)}" loading="lazy">
 <div><strong>${esc(item.name)}</strong></div></div>`).join('')}</div>
 <a href="#/plan">Next: view meal details and prices ↗</a></article>`).join('');
   $('#app').innerHTML = `<section class="hero"><div class="hero-copy">
