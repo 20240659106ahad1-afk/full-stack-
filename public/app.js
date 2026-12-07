@@ -69,21 +69,28 @@ function nav() {
   const links = '<a href="#/">Home</a><a href="#/tours"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v12a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5z"/><path d="M3 7.5 12 12l9-4.5M12 12v9M8 5l9 4.5"/></svg>Tour packages</a><a href="#/transport"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11 6.5 5.8A2 2 0 0 1 8.4 4.5h7.2a2 2 0 0 1 1.9 1.3L19 11"/><path d="M4 11h16v7a1 1 0 0 1-1 1h-1v1h-2v-1H8v1H6v-1H5a1 1 0 0 1-1-1zM4 15h4m8 0h4M8 11V8h8v3"/><circle cx="7" cy="16.5" r=".7"/><circle cx="17" cy="16.5" r=".7"/></svg>Browse transport</a><a href="#customize-meals"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16a8 8 0 0 1-16 0Z"/><path d="M3 12h18M8 7c0-1 .8-1.5.8-2.5M12 7c0-1 .8-1.5.8-2.5M16 7c0-1 .8-1.5.8-2.5"/></svg>Customize meals</a>';
   $('#nav').innerHTML = me
     ? `${links}<a href="#/bookings">My bookings</a><a href="#/feedback">Feedback</a>${me.role !== 'customer' ? '<a href="#/admin">Admin</a>' : ''}${me.role === 'admin' ? '<a href="#/catalog">Catalog</a>' : ''}<a href="#/profile">Profile</a><button class="ghost" data-act="logout">Log out (${esc(me.username)})</button>`
-    : `${links}<a href="#/profile">Profile / Log in</a>`;
+    : `${links}<a href="#/profile">👨 Login</a>`;
 }
 
 function authPanel() {
-  return `<div class="hero-card account-card"><div class="tabs"><button type="button" class="on" data-tab="login">Log in</button><button type="button" data-tab="register">Create account</button></div>
+  return `<div class="hero-card account-card"><div class="auth-emoji-scene" aria-hidden="true"><span class="auth-emoji-3d">👨‍💻</span></div><div class="tabs"><button type="button" class="on" data-tab="login">Log in</button><button type="button" data-tab="register">Create account</button></div>
 <form id="f-login" data-act="login"><label>Username, email or mobile<input name="username" required autocomplete="username" placeholder="Username / email / 01XXXXXXXXX"></label>
 <label>Password${pwInput('password', 'required autocomplete="current-password"')}</label>
 <button>Log in</button> <a href="#/forgot">Forgot password?</a></form>
 <form id="f-register" data-act="register" hidden><label>Username<input name="username" required minlength="3" maxlength="20" autocomplete="username" data-check="username"></label><div class="form-text" id="u-msg">3-20 letters, numbers or underscore. It must be unique.</div>
 <label>Email (payment codes are sent here)<input name="email" type="email" required autocomplete="email"></label>
 <label>Mobile<input name="mobile" required pattern="01[0-9]{9}" placeholder="01XXXXXXXXX"></label>
-<label>Gender<select name="gender" required><option value="" selected disabled>Choose male or female</option><option value="male">Male</option><option value="female">Female</option></select></label>
+${genderField()}
 <label>Age<input name="age" type="number" min="12" max="100"></label>
 ${pwField('password', 'Password', 'new-password')}
 <button>Create account</button></form></div>`;
+}
+
+function genderField(selected = '') {
+  return `<fieldset class="gender-field"><legend>Gender</legend><div class="gender-options">
+<label class="gender-option"><input type="radio" name="gender" value="male" required${selected === 'male' ? ' checked' : ''}><span class="gender-emoji" aria-hidden="true">👨</span><span>Male</span></label>
+<label class="gender-option"><input type="radio" name="gender" value="female" required${selected === 'female' ? ' checked' : ''}><span class="gender-emoji" aria-hidden="true">👩</span><span>Female</span></label>
+</div></fieldset>`;
 }
 
 const tourCard = (p, division) => `<article class="tour-card"><img src="${destinationImage(division?.name || '', p.name)}" alt="${esc(p.stops[1] || p.stops[0] || division?.name || 'Bangladesh')} - ${esc(p.name)}" loading="lazy"><div class="tour-card-body">

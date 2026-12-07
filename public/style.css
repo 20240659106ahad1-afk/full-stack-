@@ -31,9 +31,23 @@ h1{font-size:clamp(1.8rem,5vw,2.6rem);line-height:1.1;margin:0 0 10px}h2{margin:
 .stats{display:flex;gap:26px;flex-wrap:wrap;margin-top:24px}.stats b{display:block;font-size:1.7rem;font-family:"Bricolage Grotesque",sans-serif}.stats span{font-size:.85rem;opacity:.8}
 .waves{position:absolute;left:0;bottom:-1px;width:100%;height:90px}
 .hero-card{position:relative;background:var(--card);color:var(--ink);border-radius:18px;padding:18px 20px 22px;box-shadow:var(--shadow)}
+.auth-emoji-scene{display:grid;place-items:center;height:56px;margin:0 0 8px;perspective:600px}
+.auth-emoji-3d{display:inline-block;font-size:2.8rem;line-height:1;filter:drop-shadow(0 7px 5px rgba(56,48,100,.22));transform-style:preserve-3d;animation:auth-emoji-float 3s ease-in-out infinite}
+@keyframes auth-emoji-float{0%,100%{transform:rotateY(-18deg) rotateX(8deg) translateY(0)}50%{transform:rotateY(18deg) rotateX(-5deg) translateY(-7px)}}
 .tabs{display:flex;gap:4px;background:var(--bg);border-radius:12px;padding:4px;margin-bottom:4px}
 .tabs button{flex:1;margin:0;padding:8px;background:transparent;color:var(--mut);box-shadow:none}
 .tabs button.on{background:var(--card);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.gender-field{width:100%;margin:12px 0 4px;padding:0;border:0}
+.gender-field legend{margin:0 0 6px;font-size:1rem;font-weight:600}
+.gender-options{display:flex;gap:10px}
+.gender-option{position:relative;display:flex;flex:1;align-items:center;gap:8px;margin:0;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer;transition:background .2s,border-color .2s,transform .2s}
+.gender-option:hover{transform:translateY(-2px)}
+.gender-option input{width:auto;margin:0;padding:0;border:0;background:transparent;accent-color:var(--btn1)}
+.gender-option:has(input:checked){border-color:var(--btn1);background:#eeeafd}
+.gender-emoji{display:inline-block;font-size:1.75rem;line-height:1;filter:drop-shadow(0 4px 3px rgba(56,48,100,.2));transform-style:preserve-3d;animation:gender-emoji-tilt 2.8s ease-in-out infinite alternate}
+.gender-option:nth-child(2) .gender-emoji{animation-delay:-1.4s}
+.gender-option input:focus-visible{outline:2px solid var(--btn2);outline-offset:3px}
+@keyframes gender-emoji-tilt{from{transform:rotateY(-16deg) rotateX(5deg) translateY(1px)}to{transform:rotateY(16deg) rotateX(-5deg) translateY(-3px)}}
 .wrap{max-width:1080px;margin:0 auto;padding:10px 5vw 0}.wrap>h2{font-size:1.7rem;margin:34px 0 14px}
 .tiles{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .tile{display:flex;flex-direction:column;gap:6px;min-height:170px;padding:18px;border-radius:16px;color:#fff;text-decoration:none;background:linear-gradient(150deg,hsl(var(--h) 55% 24%),hsl(var(--h) 58% 38%));box-shadow:var(--shadow);transition:transform .2s}
@@ -46,6 +60,7 @@ h1{font-size:clamp(1.8rem,5vw,2.6rem);line-height:1.1;margin:0 0 10px}h2{margin:
 .grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:20px}
 label{display:block;font-weight:600;margin:12px 0 4px}
 input,select,textarea{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+.district-search-status{display:block;min-height:1.2em;margin-top:3px;font-weight:400}
 input:focus,select:focus,textarea:focus{border-color:var(--btn2)}
 .pw-wrap{position:relative;display:block}
 .pw-wrap input{padding-right:48px}
@@ -277,7 +292,7 @@ footer .photo-credits li{break-inside:avoid;margin:5px 0}
 @media(max-width:600px){footer .photo-credits ul{columns:1}}
 #toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,20px);opacity:0;background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:12px;transition:.2s;pointer-events:none;max-width:90vw;z-index:20}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.bad{background:var(--bad);color:#fff}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}.auth-emoji-3d,.gender-emoji{animation:none!important}}
 
 :root{--bs-link-color-rgb:85,70,168;--bs-link-hover-color-rgb:101,84,184}
 .nav-link{margin-top:0}.nav-tabs .nav-link{font-weight:700}

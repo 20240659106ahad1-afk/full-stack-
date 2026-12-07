@@ -205,7 +205,7 @@ async function plan() {
 <div class="tab-content">
 <div class="tab-pane fade show active" id="tab-trip">
 <h3 class="step"><b>1</b>Where and when?</h3>
-<label>Starting district<select name="start_district_id" required><option value="" selected disabled>Choose a starting district</option>${cat.divisions.map(d => `<optgroup label="${esc(d.name)}">${cat.districts.filter(x => x.division_id === d.id).map(x => opt(x.id, x.name)).join('')}</optgroup>`).join('')}</select></label>
+<label>Starting district<input type="search" class="district-search" placeholder="Search district name" aria-label="Search starting district" autocomplete="off"><small class="mut district-search-status" aria-live="polite"></small><select name="start_district_id" required><option value="" selected disabled>Choose a starting district</option>${cat.divisions.map(d => `<optgroup label="${esc(d.name)}">${cat.districts.filter(x => x.division_id === d.id).map(x => opt(x.id, x.name)).join('')}</optgroup>`).join('')}</select></label>
 <label>Destination division<select name="destination_division_id" required><option value="" selected disabled>Choose a destination division</option>${cat.divisions.map(d => opt(d.id, d.name)).join('')}</select></label>
 <label>Package<select name="package_id" required><option value="" selected disabled>Choose a destination first</option></select></label>
 <label>Travel date<input name="travel_date" type="date" required min="${today()}"></label>
@@ -590,7 +590,7 @@ async function profile() {
 <form class="panel" data-act="profile"><h2>Details</h2><p class="mut">Username: ${esc(u.username)}</p>
 <label>Email (payment codes are sent here)<input name="email" type="email" value="${esc(u.email)}" required></label>
 <label>Mobile<input name="mobile" value="${esc(u.mobile)}" pattern="01[0-9]{9}" required></label>
-<label>Gender<select name="gender" required><option value="" disabled${u.gender ? '' : ' selected'}>Choose male or female</option><option value="male"${u.gender === 'male' ? ' selected' : ''}>Male</option><option value="female"${u.gender === 'female' ? ' selected' : ''}>Female</option></select></label>
+${genderField(u.gender)}
 <label>Age<input name="age" type="number" min="12" max="100" value="${esc(u.age)}"></label>
 <label>Current password (only needed if you change your email)${pwInput('password', 'autocomplete="current-password"')}</label>
 <button>Save details</button></form>
@@ -648,7 +648,7 @@ const ENT = {
 };
 const cell = ([n, l, t], v) => `<label>${l}${t === 'area' ? `<textarea name="${n}" rows="4" required>${esc(v)}</textarea>`
   : t === 'div' ? `<select name="${n}">${cat.divisions.map(d => opt(d.id, d.name, d.id == v)).join('')}</select>`
-  : t === 'district' ? `<select name="${n}"><option value="" disabled${v ? '' : ' selected'}>Choose a starting district</option>${cat.districts.map(d => {
+  : t === 'district' ? `<input type="search" class="district-search" placeholder="Search district name" aria-label="Search starting district" autocomplete="off"><small class="mut district-search-status" aria-live="polite"></small><select name="${n}"><option value="" disabled${v ? '' : ' selected'}>Choose a starting district</option>${cat.districts.map(d => {
     const division = cat.divisions.find(x => x.id === d.division_id);
     return opt(d.id, `${d.name} (${division?.name || 'Unknown division'})`, d.id == v);
   }).join('')}</select>`
@@ -742,6 +742,30 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('input', e => {
   const i = e.target;
+  if (i.classList.contains('district-search')) {
+    const select = i.parentElement.querySelector('select');
+    const query = i.value.trim().toLocaleLowerCase();
+    let matches = 0;
+    [...select.options].forEach(option => {
+      if (!option.value) {
+        option.hidden = false;
+        return;
+      }
+      const visible = !query || option.textContent.toLocaleLowerCase().includes(query);
+      option.hidden = !visible;
+      if (visible) matches++;
+      if (option.selected && !visible) {
+        option.selected = false;
+        select.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    });
+    [...select.children].filter(child => child.tagName === 'OPTGROUP').forEach(group => {
+      group.hidden = [...group.options].every(option => option.hidden);
+    });
+    i.parentElement.querySelector('.district-search-status').textContent = query
+      ? matches ? `${matches} district${matches === 1 ? '' : 's'} found` : 'No districts found.'
+      : '';
+  }
   if (i.classList.contains('otp-digit')) {
     const digits = [...i.closest('.otp-entry').querySelectorAll('.otp-digit')];
     const index = digits.indexOf(i), value = i.value.replace(/\D/g, '');
