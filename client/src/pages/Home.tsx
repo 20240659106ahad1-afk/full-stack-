@@ -76,7 +76,7 @@ export default function Home() {
                 </InputGroup>
               </Form>
             </Col>
-            <Col lg={5} className="d-none d-lg-block">
+            <Col lg={5}>
               <HeroRoadTrip />
             </Col>
           </Row>
