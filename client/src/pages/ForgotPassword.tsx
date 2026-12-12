@@ -43,10 +43,10 @@ export default function ForgotPassword() {
             <Alert variant="success">
               <i className="bi bi-envelope-check me-2" />
               If an account exists for <strong>{email}</strong>, a reset code is on its way.
-              The code expires in a few minutes.
+              The code expires in five minutes. If you do not receive it, you can resend it on the next page.
               <div className="mt-3">
-                <Link to="/reset-password" state={{ email }} className="btn btn-primary w-100">
-                  Enter the reset code
+                <Link to="/verify-reset-code" state={{ email }} className="btn btn-primary w-100">
+                  Continue to code verification
                 </Link>
               </div>
             </Alert>

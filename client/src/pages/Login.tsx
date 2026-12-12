@@ -7,6 +7,7 @@ export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
   const { signIn } = useAuth()
+  const notice = (location.state as { notice?: string } | null)?.notice
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -39,6 +40,7 @@ export default function Login() {
             <p className="text-muted mb-0">Sign in to manage your bookings</p>
           </div>
 
+          {notice && <Alert variant="success">{notice}</Alert>}
           {error && <Alert variant="danger"><i className="bi bi-exclamation-circle me-2" />{error}</Alert>}
 
           <Form onSubmit={handleSubmit}>
