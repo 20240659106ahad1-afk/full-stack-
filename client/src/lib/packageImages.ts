@@ -1,26 +1,46 @@
+/**
+ * Hero images for each tour package.
+ *
+ * Keys must match the package names seeded in `seed.sql`. The server may also
+ * supply `image_url` on a package, which always wins over this fallback map.
+ */
 const packageImages: Record<string, string> = {
   // Barishal
-  'Southern Delta Escape': 'https://images.pexels.com/photos/39164230/pexels-photo-39164230.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'Floating Market Tour': 'https://images.pexels.com/photos/16252643/pexels-photo-16252643.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'Durga Sagar and Bhola Trip': 'https://images.pexels.com/photos/9487658/pexels-photo-9487658.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  // Khulna
-  'Sundarbans Adventure': 'https://images.pexels.com/photos/38789847/pexels-photo-38789847.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'Bagerhat Heritage Tour': 'https://images.pexels.com/photos/33454440/pexels-photo-33454440.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  'Tagore Literary Trail': 'https://images.pexels.com/photos/2923463/pexels-photo-2923463.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  // Sylhet
-  'Sylhet Tea Garden & Waterfall Tour': 'https://images.pexels.com/photos/35371178/pexels-photo-35371178.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  // Chittagong
-  'Chittagong Hill Tracts Adventure': 'https://images.pexels.com/photos/37187163/pexels-photo-37187163.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+  'Southern Delta Escape': '/images/floating-market.jpg',
+  'Floating Market Tour': '/images/floating-market.jpg',
+  'Durga Sagar and Bhola Trip': '/images/durga-sagar.jpg',
+  // Chattogram
+  'Sea and Beach Getaway': '/images/cox-bazar-beach.jpg',
+  'Hill Tracts Explorer': '/images/kaptai-lake.jpg',
+  'Island Escape': '/images/saint-martin.jpg',
   // Dhaka
-  'Dhaka Heritage & City Tour': 'https://images.pexels.com/photos/11576092/pexels-photo-11576092.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  // Rajshahi
-  'Rajshahi Mango Orchard & River Tour': 'https://images.pexels.com/photos/39733852/pexels-photo-39733852.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
-  // Rangpur
-  'Rangpur Tajhat Palace & Countryside': 'https://images.pexels.com/photos/30280671/pexels-photo-30280671.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+  'Old Dhaka Heritage Walk': '/images/lalbagh-fort.jpg',
+  'Sonargaon Day Trip': '/images/panam-nagar.jpg',
+  'Modern Dhaka City Tour': '/images/parliament-house.jpg',
+  // Khulna
+  'Sundarbans Adventure': '/images/sundarbans.jpg',
+  'Bagerhat Heritage Tour': '/images/kantajew-temple.jpg',
+  'Tagore Literary Trail': '/images/shilaidaha.jpg',
   // Mymensingh
-  'Mymensingh Brahmaputra River Trip': 'https://images.pexels.com/photos/35806690/pexels-photo-35806690.jpeg?auto=compress&cs=tinysrgb&h=650&w=940',
+  'Garo Hills Border Trip': '/images/brahmaputra.jpg',
+  'Heritage and Art Tour': '/images/lalbagh-fort.jpg',
+  'River and Village Tour': '/images/brahmaputra.jpg',
+  // Rajshahi
+  'Varendra Heritage Trail': '/images/paharpur-vihara.jpg',
+  'Paharpur and Mahasthangarh Tour': '/images/paharpur-vihara.jpg',
+  'Padma Riverside Tour': '/images/padma-garden.jpg',
+  // Rangpur
+  'Rangpur Heritage Tour': '/images/tajhat-palace.jpg',
+  'Dinajpur Temple Trail': '/images/puthia-temple.jpg',
+  'Tea Garden and Border Trip': '/images/tetulia-tea-garden.jpg',
+  // Sylhet
+  'Sylhet Highlights': '/images/jaflong.jpg',
+  'Tea Garden Tour': '/images/sreemangal-tea-garden.jpg',
+  'Haor Adventure': '/images/kuakata-beach.jpg',
 }
 
+const FALLBACK_IMAGE = '/images/floating-market.jpg'
+
 export function getTourPackageImage(title: string): string {
-  return packageImages[title] || 'https://images.pexels.com/photos/39164230/pexels-photo-39164230.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+  return packageImages[title] || FALLBACK_IMAGE
 }

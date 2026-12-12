@@ -2,6 +2,8 @@ const r = require('express').Router(), db = require('../db'), crypto = require('
 const { send } = require('../mailer'), { auth } = require('../middleware/auth'), { BOOKINGS, withMeals } = require('../queries'), { today, okDate, left, booked } = require('../seats');
 const departures = require('../departures');
 const food = require('../food');
+const rules = require('../rules');
+const getTripDay = require('../tripDay');
 const bad = m => Object.assign(new Error(m), { status: 400 });
 
 // Prices and seat counts are worked out here on the server, never trusted from the browser.
@@ -29,10 +31,6 @@ async function price(b, exceptBookingId = 0) {
   const departureTime = departures.isAvailable(b.departure_time) ? b.departure_time : null;
   const seats = date ? await left(t, date, departureTime, exceptBookingId) : t.capacity;
   if (persons > seats) throw bad(seats ? `Only ${seats} seats are left on this vehicle for that date` : 'This vehicle is full on that date. Pick another date or vehicle');
-  const fareBasePerPerson = Math.max(route.distance_km, t.cost_per_person);
-  const acSurchargePerSeat = transportType === 'ac' ? Math.ceil(fareBasePerPerson * 0.5) : 0;
-  const oneWayFarePerPerson = fareBasePerPerson + acSurchargePerSeat;
-  const transport = oneWayFarePerPerson * persons;
   const mealTypes = ['breakfast', 'lunch', 'dinner', 'snacks'];
   const plan = Array.from({ length: Math.min(nights, 7) }, (_, day) =>
     Object.fromEntries(mealTypes.map(type => {
@@ -87,13 +85,21 @@ async function price(b, exceptBookingId = 0) {
     ]));
     mealDays = new Set(selectedMeals.map(item => item.day)).size;
   }
-  const hotel = Math.ceil(persons / room.capacity) * room.price_per_night * nights;
   const meal = Object.values(mealBreakdown).reduce((sum, value) => sum + value, 0);
-  const total = transport + hotel + meal, discount = total >= 5000 ? total * 0.3 : 0;
+  const totals = rules.price({
+    distanceKm: route.distance_km,
+    costPerPerson: t.cost_per_person,
+    transportType,
+    persons,
+    roomPricePerNight: room.price_per_night,
+    roomCapacity: room.capacity,
+    nights,
+    meal,
+    seatsLeft: seats,
+  });
   return {
-    distanceKm: route.distance_km, fareBasePerPerson, finalStop: finalStop.stop_name, oneWayFarePerPerson, acSurchargePerSeat, transport,
-    hotel, meal, mealBreakdown, mealPersonCounts, selectedMeals, mealDays,
-    total, discount, final_total: total - discount, persons, nights, seats_left: seats, plan,
+    distanceKm: route.distance_km, ...totals, finalStop: finalStop.stop_name, meal,
+    mealBreakdown, mealPersonCounts, selectedMeals, mealDays, persons, nights, seats_left: seats, plan,
   };
 }
 
@@ -101,7 +107,11 @@ r.post('/quote', auth, async (q, res) => {
   const bookingId = Number(q.body.booking_id) || 0;
   if (bookingId && !await db.prepare("select id from bookings where id=? and user_id=? and status!='cancelled'")
     .get(bookingId, q.user.id)) throw bad('Booking not found');
-  res.json(await price(q.body, bookingId));
+  const result = await price(q.body, bookingId);
+  if (!bookingId && result.selectedMeals.some(item => item.day !== 1)) {
+    throw bad('A new booking can include Day 1 meals only. Order later days during your tour.');
+  }
+  res.json(result);
 });
 
 r.get('/availability', auth, async (q, res) => {
@@ -124,6 +134,9 @@ r.post('/', auth, async (q, res) => {
   if (!okDate(b.travel_date)) throw bad('Choose a travel date from today onward');
   if (typeof b.departure_time !== 'string' || !departures.isAvailable(b.departure_time)) throw bad('Choose a departure time from the available schedule');
   const p = await price(b);
+  if (p.selectedMeals.some(item => item.day !== 1)) {
+    throw bad('A new booking can include Day 1 meals only. Order later days during your tour.');
+  }
   const seatNumbers = b.seat_numbers;
   const transport = await db.prepare('select capacity from transports where id = ?').get(b.transport_id);
   if (!Array.isArray(seatNumbers) || seatNumbers.length !== p.persons
@@ -193,11 +206,14 @@ r.put('/:id', auth, async (q, res) => {
         && Number(b.nights) === current.nights
         && Number(b.persons) === current.transport_persons;
       const p = await price(preserveExistingMeals ? { ...b, food_orders: [] } : b, bookingId);
+      if (!preserveExistingMeals && p.selectedMeals.some(item => item.day !== 1)) {
+        throw bad('Before your tour starts, booking changes can include Day 1 meals only.');
+      }
       if (preserveExistingMeals) {
         p.meal = current.meal_cost;
         p.mealDays = current.meal_days;
         p.total = p.transport + p.hotel + p.meal;
-        p.discount = p.total >= 5000 ? p.total * 0.3 : 0;
+        p.discount = rules.discount(p.total);
         p.final_total = p.total - p.discount;
         p.selectedMeals = null;
       }
@@ -261,30 +277,51 @@ r.get('/preferences', auth, async (q, res) => res.json(await food.preferences(q.
 r.put('/preferences', auth, async (q, res) => res.json(await food.savePreferences(q.user.id, q.body)));
 
 r.put('/:id/food', auth, async (q, res) => {
-  const booking = await db.prepare("select * from bookings where id = ? and user_id = ? and status != 'cancelled'")
-    .get(q.params.id, q.user.id);
-  if (!booking) throw bad('Booking not found or cancelled');
-  const orders = await food.validateOrders(booking.package_id, booking.transport_persons, booking.nights, q.body?.food_orders);
-  const mealCost = orders.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const total = booking.total - booking.meal_cost + mealCost;
-  const discount = total >= 5000 ? total * 0.3 : 0;
-  const finalTotal = total - discount;
+  const bookingId = Number(q.params.id);
+  if (!Number.isInteger(bookingId) || bookingId < 1) throw bad('Booking not found');
+  if (!Array.isArray(q.body?.food_orders)) throw bad('Food orders must be a list');
+  const requestedDay = Number(q.body.day);
   await db.transaction(async () => {
-    await db.prepare('delete from booking_food_orders where booking_id = ?').run(booking.id);
-    await db.prepare('delete from booking_meal_selections where booking_id = ?').run(booking.id);
-    await db.prepare('delete from booking_snack_selections where booking_id = ?').run(booking.id);
-    await db.prepare('delete from booking_meals where booking_id = ?').run(booking.id);
-    await db.prepare('delete from booking_meal_days where booking_id = ?').run(booking.id);
+    const booking = await db.prepare('select * from bookings where id = ? and user_id = ? for update')
+      .get(bookingId, q.user.id);
+    if (!booking || booking.status !== 'confirmed') throw bad('Meal ordering requires a confirmed booking');
+    const activeDay = getTripDay(booking.travel_date, booking.nights, today());
+    if (activeDay === null) throw bad('Meals can only be updated while your confirmed tour is in progress');
+    if (requestedDay !== activeDay) throw bad(`You can only order meals for Day ${activeDay} today`);
+    if (q.body.food_orders.some(order => Number(order?.day) !== activeDay)) {
+      throw bad(`Food orders must be for Day ${activeDay}`);
+    }
+
+    const orders = await food.validateOrders(
+      booking.package_id, booking.transport_persons, booking.nights, q.body.food_orders,
+    );
+    const oldDayCost = await db.prepare(`select coalesce(sum(m.price * o.quantity), 0) as total
+      from booking_food_orders o join restaurant_menu_items m on m.id = o.menu_item_id
+      where o.booking_id = ? and o.day = ?`).get(booking.id, activeDay);
+    const mealCost = Number(booking.meal_cost) - Number(oldDayCost.total)
+      + orders.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const total = Number(booking.transport_cost) + Number(booking.hotel_cost) + mealCost;
+    const discount = rules.discount(total);
+    const finalTotal = total - discount;
+
+    await db.prepare('delete from booking_food_orders where booking_id = ? and day = ?')
+      .run(booking.id, activeDay);
     const save = db.prepare(`insert into booking_food_orders(
       booking_id,day,meal_type,person_number,restaurant_id,menu_item_id,quantity) values(?,?,?,?,?,?,?)`);
     for (const item of orders) await save.run(booking.id, item.day, item.meal_type, item.person_number,
       item.restaurant_id, item.menu_item_id, item.quantity);
-    await db.prepare(`update bookings set meal_cost=?,total=?,discount=?,final_total=? where id=?`)
-      .run(mealCost, total, discount, finalTotal, booking.id);
+    const mealDays = await db.prepare(`select day from booking_meal_days where booking_id = ?
+      union select day from booking_meal_selections where booking_id = ?
+      union select day from booking_snack_selections where booking_id = ?
+      union select day from booking_food_orders where booking_id = ?`)
+      .all(booking.id, booking.id, booking.id, booking.id);
+    await db.prepare(`update bookings set meal_cost=?,meal_days=?,total=?,discount=?,final_total=? where id=?`)
+      .run(mealCost, mealDays.length, total, discount, finalTotal, booking.id);
     await db.prepare(`update payments set remaining=greatest(0, ? - advance) where booking_id=?`)
       .run(finalTotal, booking.id);
   })();
-  const updated = (await withMeals(await db.prepare(BOOKINGS + ' where b.id = ?').all(booking.id)))[0];
+  const updated = (await withMeals(await db.prepare(BOOKINGS + ' where b.id = ? and b.user_id = ?')
+    .all(bookingId, q.user.id)))[0];
   res.json({ ok: true, booking: updated });
 });
 
@@ -304,6 +341,15 @@ r.get('/mine', auth, async (q, res) =>
     let refund_preview = 0; try { refund_preview = refundFor(b); } catch {}
     return { ...b, refund_preview };
   })));
+
+r.get('/:id', auth, async (q, res) => {
+  const bookingId = Number(q.params.id);
+  if (!Number.isInteger(bookingId) || bookingId < 1) throw bad('Booking not found');
+  const [booking] = await withMeals(await db.prepare(BOOKINGS + ' where b.id = ? and b.user_id = ?')
+    .all(bookingId, q.user.id));
+  if (!booking || booking.status === 'cancelled') throw bad('Booking not found or cannot be edited');
+  res.json(booking);
+});
 
 r.delete('/:id', auth, async (q, res) => {
   const b = await db.prepare(BOOKINGS + ' where b.id = ? and b.user_id = ?').get(q.params.id, q.user.id);

@@ -90,9 +90,15 @@ const savePackage = async (q, res, id) => {
   try {
     const out = await db.transaction(async () => {
       if (id) {
-        await db.prepare('update packages set division_id=?, name=?, best_for=? where id=?').run(b.division_id, name, b.best_for || '', id);
+        await db.prepare(`update packages set division_id=?, name=?, best_for=?, price_per_person=?,
+          duration_days=?, image_url=? where id=?`)
+          .run(b.division_id, name, b.best_for || '', Number(b.price_per_person) || 0,
+            Number(b.duration_days) || 3, b.image_url || '', id);
         await db.prepare('delete from package_stops where package_id = ?').run(id);
-      } else id = (await db.prepare('insert into packages(division_id,name,best_for) values(?,?,?) returning id').run(b.division_id, name, b.best_for || '')).lastInsertRowid;
+      } else id = (await db.prepare(`insert into packages(
+        division_id,name,best_for,price_per_person,duration_days,image_url) values(?,?,?,?,?,?) returning id`)
+        .run(b.division_id, name, b.best_for || '', Number(b.price_per_person) || 0,
+          Number(b.duration_days) || 3, b.image_url || '')).lastInsertRowid;
       for (const [i, stop] of stops.entries()) {
         await db.prepare('insert into package_stops(package_id,stop_order,stop_name) values(?,?,?)').run(id, i + 1, stop);
       }

@@ -206,10 +206,10 @@ db.initialize = () => {
       })();
     }
     const admin = await db.prepare("select 1 from users where role='admin'").get();
-    if (!admin) {
+    if (!admin && process.env.ADMIN_PASSWORD) {
       await db.prepare(`insert into users(username,age,mobile,password_hash,role,email)
         values('admin',30,'01700000000',?,'admin',?)`)
-        .run(bcrypt.hashSync(process.env.ADMIN_PASSWORD || 'admin123', 10), process.env.ADMIN_EMAIL || null);
+        .run(bcrypt.hashSync(process.env.ADMIN_PASSWORD, 10), process.env.ADMIN_EMAIL || null);
     }
   })().catch(error => {
     initialization = null;

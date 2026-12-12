@@ -6,7 +6,9 @@ r.get('/', async (q, res) => {
     all('select id, name from divisions order by name'),
     all('select id, division_id, name from districts order by name'),
     all('select id, start_district_id, package_id, distance_km from route_distances order by start_district_id, package_id'),
-    all('select id, division_id, name, best_for from packages order by name'),
+    all(`select p.id, p.division_id, d.name region, p.name, p.best_for,
+      p.price_per_person, p.duration_days, p.image_url
+      from packages p join divisions d on d.id = p.division_id order by p.name`),
     all('select id, name, type, route, capacity, cost_per_person from transports'),
     all('select * from hotel_rooms'),
     all('select * from meal_items order by meal_type, id'),
@@ -16,12 +18,61 @@ r.get('/', async (q, res) => {
     divisions,
     districts,
     routeDistances,
-    packages: packages
-      .map(p => ({ ...p, stops: stops.filter(s => s.package_id === p.id).map(s => s.stop_name) })),
+    packages: packages.map(p => ({
+      ...p,
+      title: p.name,
+      target_audience: p.best_for || '',
+      locations: stops.filter(s => s.package_id === p.id).map(s => s.stop_name),
+      stops: stops.filter(s => s.package_id === p.id).map(s => s.stop_name),
+    })),
     transports,
     rooms,
     meals,
     snacks,
+  });
+});
+
+r.get('/health', async (q, res) => {
+  await db.prepare('select 1').get();
+  res.json({ status: 'ok' });
+});
+
+r.get('/policies', (q, res) => res.json({
+  discount: { minimum_total: 5000, rate: 0.3 },
+  payment: { advance_rate: 0.5, demo_only: true },
+  cancellation: [
+    { days_before_travel: 7, refund_rate_of_advance: 0.8 },
+    { days_before_travel: 2, refund_rate_of_advance: 0.5 },
+    { days_before_travel: 0, refund_rate_of_advance: 0 },
+  ],
+}));
+
+r.get('/packages', async (q, res) => {
+  const result = await db.prepare(`select p.id, p.division_id, d.name region, p.name, p.best_for,
+    p.price_per_person, p.duration_days, p.image_url
+    from packages p join divisions d on d.id = p.division_id order by p.name`).all();
+  const stops = await db.prepare('select package_id, stop_name from package_stops order by package_id, stop_order').all();
+  res.json(result.map(p => ({
+    ...p,
+    title: p.name,
+    target_audience: p.best_for || '',
+    locations: stops.filter(stop => stop.package_id === p.id).map(stop => stop.stop_name),
+  })));
+});
+
+r.get('/packages/:id', async (q, res) => {
+  const id = Number(q.params.id);
+  if (!Number.isInteger(id) || id < 1) throw Object.assign(new Error('Package not found'), { status: 404 });
+  const pkg = await db.prepare(`select p.id, p.division_id, d.name region, p.name, p.best_for,
+    p.price_per_person, p.duration_days, p.image_url
+    from packages p join divisions d on d.id = p.division_id where p.id = ?`).get(id);
+  if (!pkg) throw Object.assign(new Error('Package not found'), { status: 404 });
+  const stops = await db.prepare('select stop_name from package_stops where package_id = ? order by stop_order').all(id);
+  res.json({
+    ...pkg,
+    title: pkg.name,
+    target_audience: pkg.best_for || '',
+    locations: stops.map(stop => stop.stop_name),
   });
 });
 

@@ -255,4 +255,23 @@ INSERT OR IGNORE INTO snack_items(name,price,image_url) VALUES ('Vegetable Pakor
 INSERT OR IGNORE INTO snack_items(name,price,image_url) VALUES ('Grilled Chicken Sandwich',140,'/images/pexels-grilled-chicken-sandwich.jpg');
 INSERT OR IGNORE INTO snack_items(name,price,image_url) VALUES ('Lemon Tea',30,'/images/pexels-lemon-tea.jpg');
 
+UPDATE packages SET
+ price_per_person = CASE name
+   WHEN 'Southern Delta Escape' THEN 5500
+   WHEN 'Floating Market Tour' THEN 4000
+   WHEN 'Durga Sagar and Bhola Trip' THEN 3500
+   WHEN 'Sundarbans Adventure' THEN 7000
+   WHEN 'Bagerhat Heritage Tour' THEN 2500
+   WHEN 'Tagore Literary Trail' THEN 4500
+   ELSE price_per_person
+ END,
+ image_url = CASE name
+   WHEN 'Southern Delta Escape' THEN 'https://images.pexels.com/photos/39164230/pexels-photo-39164230.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   WHEN 'Floating Market Tour' THEN 'https://images.pexels.com/photos/16252643/pexels-photo-16252643.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   WHEN 'Durga Sagar and Bhola Trip' THEN 'https://images.pexels.com/photos/9487658/pexels-photo-9487658.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   WHEN 'Sundarbans Adventure' THEN 'https://images.pexels.com/photos/38789847/pexels-photo-38789847.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   WHEN 'Bagerhat Heritage Tour' THEN 'https://images.pexels.com/photos/33454440/pexels-photo-33454440.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   WHEN 'Tagore Literary Trail' THEN 'https://images.pexels.com/photos/2923463/pexels-photo-2923463.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+   ELSE image_url
+ END;
 COMMIT;

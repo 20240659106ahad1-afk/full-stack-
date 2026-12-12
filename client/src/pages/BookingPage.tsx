@@ -1,799 +1,632 @@
-import { useEffect, useState, useMemo, type FormEvent } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import {
-  Container, Row, Col, Card, Form, Button, Spinner, Alert, Nav, Tab, Badge, InputGroup, Modal,
-} from 'react-bootstrap'
-import { supabase } from '../lib/supabase'
-import { useAuth } from '../context/AuthContext'
-import type { TourPackage, HotelRoom, MealItem } from '../types'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useParams, useNavigate, Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Alert, Badge, Button, Card, Col, Container, Form, Modal, Row } from 'react-bootstrap'
+import { api, useApi } from '../lib/api'
+import type { Availability, Booking, BookingDraft, Catalog, FoodOrderDraft, Policies, Quote } from '../types'
 import { getTourPackageImage } from '../lib/packageImages'
+import { ErrorState, LoadingState, MovingVehicle } from '../components/Feedback'
+import { getRegionColors } from '../lib/regionColors'
 
-interface DayMeals {
-  breakfast: MealItem | null
-  lunch: MealItem | null
-  dinner: MealItem | null
-}
+const DEPARTURES = [
+  { label: 'Morning', times: ['06:00', '08:00', '10:00'] },
+  { label: 'Noon', times: ['12:00', '14:00'] },
+  { label: 'Evening', times: ['16:00', '18:00'] },
+  { label: 'Night', times: ['20:00', '22:00', '23:30'] },
+]
 
-interface BookingSuccess {
-  userCode: string
-  bookingRef: string
-  total: number
-  advance: number
-  due: number
-  discount: number
-  packageName: string
-  travelDate: string
-  travelers: number
+const money = (value: number) => `${Number(value || 0).toLocaleString()} ৳`
+
+const localDate = () => {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
 export default function BookingPage() {
   const { packageId } = useParams<{ packageId: string }>()
   const navigate = useNavigate()
-  const { session } = useAuth()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const editId = Number(searchParams.get('edit')) || null
+  const routeDraft = (location.state as { bookingDraft?: BookingDraft } | null)?.bookingDraft
+  const { data: catalog, loading: catalogLoading, error: catalogError } = useApi<Catalog>('/catalog')
+  const { data: editBooking, loading: editLoading, error: editError } = useApi<Booking>(
+    editId ? `/bookings/${editId}` : null,
+  )
+  const { data: policies } = useApi<Policies>('/catalog/policies')
+  const pkgId = Number(packageId)
+  const pkg = catalog?.packages.find(item => item.id === pkgId) || null
+  const draftInitialized = useRef(false)
 
-  const [pkg, setPkg] = useState<TourPackage | null>(null)
-  const [rooms, setRooms] = useState<HotelRoom[]>([])
-  const [meals, setMeals] = useState<MealItem[]>([])
-  const [bookedSeats, setBookedSeats] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const [activeTab, setActiveTab] = useState('details')
-  const [showSuccess, setShowSuccess] = useState(false)
-  const [successData, setSuccessData] = useState<BookingSuccess | null>(null)
-
-  // Booking form state
-  const [numTravelers, setNumTravelers] = useState(1)
-  const [travelDate, setTravelDate] = useState('')
+  const [persons, setPersons] = useState(1)
+  const [date, setDate] = useState('')
+  const [departureTime, setDepartureTime] = useState('08:00')
+  const [startDistrictId, setStartDistrictId] = useState('')
+  const [transportId, setTransportId] = useState('')
   const [roomId, setRoomId] = useState('')
-  const [numNights, setNumNights] = useState(1)
-  const [paymentMethod, setPaymentMethod] = useState('bKash')
-  const [dayMeals, setDayMeals] = useState<Record<number, DayMeals>>({})
-  const [activeDay, setActiveDay] = useState(1)
+  const [nights, setNights] = useState(1)
+  const [foodOrders, setFoodOrders] = useState<FoodOrderDraft[]>([])
+  const [useRestaurantMenus, setUseRestaurantMenus] = useState(true)
 
-  // OTP state
-  const [showOtpModal, setShowOtpModal] = useState(false)
-  const [otpInput, setOtpInput] = useState('')
-  const [otpError, setOtpError] = useState('')
-  const [otpSending, setOtpSending] = useState(false)
-  const [generatedTransactionId, setGeneratedTransactionId] = useState('')
+  const [quote, setQuote] = useState<Quote | null>(null)
+  const [availability, setAvailability] = useState<Availability[]>([])
+  const [seatNumbers, setSeatNumbers] = useState<number[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  const remainingCapacity = pkg ? pkg.capacity - bookedSeats : 0
-  const canBook = remainingCapacity >= numTravelers
+  const [bookingId, setBookingId] = useState<number | null>(editId)
+  const [bookingCode, setBookingCode] = useState('')
+  const [notice, setNotice] = useState('')
+  const [method, setMethod] = useState('Bkash')
+  const [account, setAccount] = useState('')
+  const [otp, setOtp] = useState('')
+  const [sentTo, setSentTo] = useState('')
+  const [showOtp, setShowOtp] = useState(false)
+  const [paymentResult, setPaymentResult] = useState<{ advance: number; remaining: number; transaction_id: string } | null>(null)
 
-  const days = useMemo(() => {
-    if (!pkg) return []
-    return Array.from({ length: pkg.duration_days }, (_, i) => i + 1).slice(0, 7)
-  }, [pkg])
+  const selectedTransport = catalog?.transports.find(item => String(item.id) === transportId)
+  const selectedAvailability = availability.find(item => String(item.id) === transportId)
+  const rooms = catalog?.rooms || []
+  const tripDays = Math.min(Math.max(1, nights), 7)
+  const divisions = catalog?.divisions || []
+  const regionColors = pkg ? getRegionColors(pkg.region) : null
 
-  useEffect(() => {
-    if (!packageId) return
-    Promise.all([
-      supabase.from('tour_packages').select('*').eq('id', packageId).maybeSingle(),
-      supabase.from('hotel_rooms').select('*').order('price_per_night', { ascending: true }),
-      supabase.from('meal_items').select('*').order('meal_type, price'),
-      supabase.from('bookings').select('num_travelers').eq('package_id', packageId).neq('status', 'cancelled'),
-    ]).then(([pkgRes, roomsRes, mealsRes, bookingsRes]) => {
-      setPkg(pkgRes.data as TourPackage | null)
-      setRooms((roomsRes.data as HotelRoom[]) || [])
-      setMeals((mealsRes.data as MealItem[]) || [])
-      const bookings = (bookingsRes.data as { num_travelers: number }[]) || []
-      setBookedSeats(bookings.reduce((sum, b) => sum + b.num_travelers, 0))
-      setLoading(false)
-    })
-  }, [packageId])
+  const validStartDistricts = useMemo(() => {
+    if (!catalog || !pkg) return []
+    return catalog.districts.filter(district =>
+      catalog.routeDistances.some(route => route.start_district_id === district.id && route.package_id === pkg.id))
+  }, [catalog, pkg])
 
   useEffect(() => {
-    if (pkg && days.length > 0 && Object.keys(dayMeals).length === 0) {
-      const init: Record<number, DayMeals> = {}
-      days.forEach((d) => { init[d] = { breakfast: null, lunch: null, dinner: null } })
-      setDayMeals(init)
+    if (!catalog || !pkg) return
+    setStartDistrictId(current => current || String(validStartDistricts[0]?.id || ''))
+    setTransportId(current => current || String(catalog.transports[0]?.id || ''))
+    setRoomId(current => current || String(rooms[0]?.id || ''))
+  }, [catalog, pkg, validStartDistricts, rooms])
+
+  useEffect(() => {
+    if (routeDraft && !draftInitialized.current) {
+      setPersons(routeDraft.persons)
+      setDate(routeDraft.date)
+      setDepartureTime(routeDraft.departureTime)
+      setStartDistrictId(routeDraft.startDistrictId)
+      setTransportId(routeDraft.transportId)
+      setRoomId(routeDraft.roomId)
+      setNights(routeDraft.nights)
+      setFoodOrders(routeDraft.foodOrders)
+      setUseRestaurantMenus(routeDraft.useRestaurantMenus)
+      setSeatNumbers(routeDraft.seatNumbers)
+      draftInitialized.current = true
     }
-  }, [pkg, days, dayMeals])
 
-  const breakfastItems = meals.filter((m) => m.meal_type === 'breakfast')
-  const lunchItems = meals.filter((m) => m.meal_type === 'lunch')
-  const dinnerItems = meals.filter((m) => m.meal_type === 'dinner')
+    if (editBooking) {
+      setBookingCode(editBooking.customer_code)
+      if (!draftInitialized.current) {
+        setBookingId(editBooking.id)
+        setPersons(editBooking.transport_persons)
+        setDate(editBooking.travel_date)
+        setDepartureTime(editBooking.departure_time || '08:00')
+        setStartDistrictId(String(editBooking.start_district_id))
+        setTransportId(String(editBooking.transport_id))
+        setRoomId(String(editBooking.room_id))
+        setNights(editBooking.nights)
+        setFoodOrders(editBooking.food_orders.map(order => ({
+          day: order.day,
+          person_number: order.person_number,
+          restaurant_id: order.restaurant_id,
+          menu_item_id: order.menu_item_id,
+          meal_type: order.meal_type,
+          quantity: order.quantity,
+        })))
+        setUseRestaurantMenus(editBooking.food_orders.length > 0)
+        setSeatNumbers(editBooking.seat_numbers)
+        draftInitialized.current = true
+      }
+    }
+  }, [editBooking, routeDraft])
 
-  // Price calculations
-  const packageTotal = pkg ? pkg.price_per_person * numTravelers : 0
-  const selectedRoom = rooms.find((r) => r.id === roomId)
-  const hotelTotal = selectedRoom ? selectedRoom.price_per_night * numNights : 0
-  const mealsTotal = Object.values(dayMeals).reduce((sum, dm) => {
-    return sum + (dm.breakfast?.price || 0) + (dm.lunch?.price || 0) + (dm.dinner?.price || 0)
-  }, 0)
-  const mealsTotalForAll = mealsTotal * numTravelers
-  const subtotal = packageTotal + hotelTotal + mealsTotalForAll
+  // Seat availability depends on the date and departure time, so it is fetched
+  // separately from the catalog rather than through the cached useApi helper.
+  useEffect(() => {
+    setQuote(null)
+    setSeatNumbers([])
+    if (!date || !departureTime) {
+      setAvailability([])
+      return
+    }
+    let active = true
+    const query = new URLSearchParams({ date, departure_time: departureTime })
+    if (bookingId) query.set('booking_id', String(bookingId))
+    api<Availability[]>(`/bookings/availability?${query}`)
+      .then(items => { if (active) setAvailability(items) })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Could not load seat availability')
+      })
+    return () => { active = false }
+  }, [date, departureTime, bookingId])
 
-  // 35% discount if bill > 5000
-  const eligibleForDiscount = subtotal > 5000
-  const discountAmount = eligibleForDiscount ? Math.round(subtotal * 0.35) : 0
-  const grandTotal = subtotal - discountAmount
+  // Any change to the trip shape invalidates the previous quote and seat picks.
+  useEffect(() => {
+    setQuote(null)
+    setSeatNumbers(current => current.slice(0, persons))
+  }, [persons, startDistrictId, roomId, nights, transportId, foodOrders, useRestaurantMenus])
 
-  // Half amount as advance
-  const advancePaid = Math.round(grandTotal / 2)
-  const remainingDue = grandTotal - advancePaid
+  const payload = () => ({
+    persons,
+    nights,
+    travel_date: date,
+    departure_time: departureTime,
+    start_district_id: Number(startDistrictId),
+    destination_division_id: pkg?.division_id,
+    package_id: pkg?.id,
+    transport_id: Number(transportId),
+    room_id: Number(roomId),
+    food_orders: useRestaurantMenus ? foodOrders : [],
+  })
 
-  const handleMealSelect = (day: number, mealType: 'breakfast' | 'lunch' | 'dinner', item: MealItem | null) => {
-    setDayMeals((prev) => ({
-      ...prev,
-      [day]: { ...prev[day], [mealType]: item },
-    }))
-  }
-
-  const generateTransactionId = () => {
-    const ts = Date.now().toString(36).toUpperCase()
-    const rand = Math.random().toString(36).substring(2, 6).toUpperCase()
-    return `TXN${ts}${rand}`
-  }
-
-  const generateUserCode = () => {
-    return `BDT-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
-  }
-
-  const handlePaymentSubmit = async (e: FormEvent) => {
-    e.preventDefault()
+  const getQuote = async () => {
+    if (!pkg || !date || !startDistrictId || !transportId || !roomId) {
+      setError('Choose a starting district, transport, hotel room, and travel date before requesting a quote.')
+      return
+    }
+    setLoading(true)
     setError('')
-    if (!session || !pkg) return
-    if (!canBook) {
-      setError('Not enough seats available for the number of travelers.')
-      return
-    }
-    if (!travelDate) {
-      setError('Please select a travel date.')
-      setActiveTab('details')
-      return
-    }
-    setSubmitting(true)
-
-    const txnId = generateTransactionId()
-    setGeneratedTransactionId(txnId)
-
     try {
-      setOtpSending(true)
-      const otpCode = Math.floor(100000 + Math.random() * 900000).toString()
-      const otpExpiry = new Date(Date.now() + 10 * 60 * 1000).toISOString()
-
-      const functionUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/send-otp`
-      const response = await fetch(functionUrl, {
+      const result = await api<Quote>('/bookings/quote', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${session.access_token}`,
-        },
+        body: JSON.stringify({ ...payload(), booking_id: bookingId || undefined }),
+      })
+      setQuote(result)
+      setSeatNumbers([])
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not calculate a quote')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const saveChanges = async () => {
+    if (!editId || !bookingId || !quote || !seatsSelected) return
+    setLoading(true)
+    setError('')
+    setNotice('')
+    try {
+      await api(`/bookings/${bookingId}`, {
+        method: 'PUT',
         body: JSON.stringify({
-          email: session.user.email,
-          otp_code: otpCode,
-          transaction_id: txnId,
+          ...payload(),
+          seat_numbers: seatNumbers,
+          preserve_existing_meals: !useRestaurantMenus,
         }),
       })
-
-      if (!response.ok) {
-        const errText = await response.text()
-        throw new Error(`Failed to send OTP: ${errText}`)
-      }
-
-      const { error: otpErr } = await supabase.from('otp_codes').insert({
-        email: session.user.email,
-        code: otpCode,
-        transaction_id: txnId,
-        expires_at: otpExpiry,
-        used: false,
-      })
-      if (otpErr) throw otpErr
-
-      setOtpSending(false)
-      setShowOtpModal(true)
-    } catch (err) {
-      const message = err instanceof Error
-        ? err.message
-        : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
-          ? err.message
-          : 'An error occurred while starting booking confirmation'
-      setError(message)
-      setOtpSending(false)
-      setSubmitting(false)
+      setNotice('Booking changes saved. You can request the payment code when ready.')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save booking changes')
+    } finally {
+      setLoading(false)
     }
   }
 
-  const verifyOtpAndConfirm = async () => {
-    setOtpError('')
-    if (!session || !pkg) return
+  const openRestaurantMenu = () => {
+    if (!pkg) return
+    const draft: BookingDraft = {
+      persons,
+      date,
+      departureTime,
+      startDistrictId,
+      transportId,
+      roomId,
+      nights,
+      foodOrders,
+      useRestaurantMenus,
+      seatNumbers,
+    }
+    navigate(`/booking/${pkg.id}/restaurants`, {
+      state: {
+        returnTo: `${location.pathname}${location.search}`,
+        draft,
+        maxSelectableDay: 1,
+      },
+    })
+  }
 
+  const toggleSeat = (number: number) => {
+    setSeatNumbers(current => current.includes(number)
+      ? current.filter(seat => seat !== number)
+      : current.length < persons ? [...current, number] : current)
+  }
+
+  const startPayment = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!pkg || !quote) return
+    setLoading(true)
+    setError('')
     try {
-      const { data: otpData, error: otpErr } = await supabase
-        .from('otp_codes')
-        .select('id, expires_at, used')
-        .eq('email', session.user.email)
-        .eq('code', otpInput)
-        .eq('transaction_id', generatedTransactionId)
-        .eq('used', false)
-        .maybeSingle()
-
-      if (otpErr || !otpData) {
-        setOtpError('Invalid OTP code. Please check and try again.')
-        return
+      let id = bookingId
+      if (!id) {
+        const created = await api<{ id: number; customer_code: string }>('/bookings', {
+          method: 'POST',
+          body: JSON.stringify({ ...payload(), seat_numbers: seatNumbers }),
+        })
+        id = created.id
+        setBookingId(id)
+        setBookingCode(created.customer_code)
+      } else if (editId) {
+        await api(`/bookings/${id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            ...payload(),
+            seat_numbers: seatNumbers,
+            preserve_existing_meals: !useRestaurantMenus,
+          }),
+        })
       }
-      if (new Date(otpData.expires_at) < new Date()) {
-        setOtpError('OTP has expired. Please request a new one.')
-        return
-      }
-
-      const bookingRef = `BK${Date.now().toString(36).toUpperCase()}`
-      let bookingData: { id: string; user_code: string } | null = null
-
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const { data, error } = await supabase
-          .from('bookings')
-          .insert({
-            user_id: session.user.id,
-            package_id: pkg.id,
-            booking_reference: bookingRef,
-            num_travelers: numTravelers,
-            travel_date: travelDate,
-            hotel_room_id: roomId || null,
-            num_nights: numNights,
-            total_price: grandTotal,
-            discount_amount: discountAmount,
-            advance_paid: advancePaid,
-            remaining_due: remainingDue,
-            payment_method: paymentMethod,
-            transaction_id: generatedTransactionId,
-            user_code: generateUserCode(),
-            otp_verified: true,
-            status: 'confirmed',
-          })
-          .select('id, user_code')
-          .single()
-
-        if (!error) {
-          bookingData = data
-          break
-        }
-        if (error.code !== '23505' || attempt === 2) throw error
-      }
-      if (!bookingData) throw new Error('Could not create a unique booking code. Please try again.')
-
-      const mealInserts: { booking_id: string; day_number: number; meal_type: string; meal_item_id: string; meal_item_name: string; price: number }[] = []
-      Object.entries(dayMeals).forEach(([day, dm]) => {
-        const dayNum = parseInt(day)
-        if (dm.breakfast) mealInserts.push({ booking_id: bookingData.id, day_number: dayNum, meal_type: 'breakfast', meal_item_id: dm.breakfast.id, meal_item_name: dm.breakfast.name, price: dm.breakfast.price })
-        if (dm.lunch) mealInserts.push({ booking_id: bookingData.id, day_number: dayNum, meal_type: 'lunch', meal_item_id: dm.lunch.id, meal_item_name: dm.lunch.name, price: dm.lunch.price })
-        if (dm.dinner) mealInserts.push({ booking_id: bookingData.id, day_number: dayNum, meal_type: 'dinner', meal_item_id: dm.dinner.id, meal_item_name: dm.dinner.name, price: dm.dinner.price })
+      const result = await api<{ sent_to: string; expires_in: number }>(`/payments/${id}/otp`, {
+        method: 'POST',
+        body: JSON.stringify({ method, account }),
       })
-
-      if (mealInserts.length > 0) {
-        const { error: mealsErr } = await supabase.from('booking_meals').insert(mealInserts)
-        if (mealsErr) throw mealsErr
-      }
-
-      const { error: updateOtpErr } = await supabase
-        .from('otp_codes')
-        .update({ used: true })
-        .eq('id', otpData.id)
-      if (updateOtpErr) throw updateOtpErr
-
-      setShowOtpModal(false)
-      setSubmitting(false)
-      setSuccessData({
-        userCode: bookingData.user_code,
-        bookingRef,
-        total: grandTotal,
-        advance: advancePaid,
-        due: remainingDue,
-        discount: discountAmount,
-        packageName: pkg.title,
-        travelDate,
-        travelers: numTravelers,
-      })
-      setShowSuccess(true)
-    } catch (err) {
-      const message = err instanceof Error
-        ? err.message
-        : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string'
-          ? err.message
-          : 'An error occurred while confirming booking'
-      setOtpError(message)
+      setSentTo(result.sent_to)
+      setShowOtp(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not start payment')
+    } finally {
+      setLoading(false)
     }
   }
 
-  if (loading) return <Container className="py-5 text-center"><Spinner animation="border" /></Container>
-  if (!pkg) return <Container className="py-5"><Alert variant="warning">Package not found.</Alert></Container>
+  const confirmPayment = async () => {
+    if (!bookingId) return
+    setLoading(true)
+    setError('')
+    try {
+      const result = await api<{ advance: number; remaining: number; transaction_id: string }>(`/payments/${bookingId}`, {
+        method: 'POST',
+        body: JSON.stringify({ method, account, otp }),
+      })
+      setPaymentResult(result)
+      setShowOtp(false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not verify the payment code')
+    } finally {
+      setLoading(false)
+    }
+  }
 
-  // Booking success screen
-  if (showSuccess && successData) {
+  if (catalogLoading || editLoading) return <Container className="py-5"><LoadingState label="Loading tour details…" /></Container>
+  if (catalogError) return <Container className="py-5"><ErrorState message={catalogError} /></Container>
+  if (editError) return <Container className="py-5"><ErrorState message={editError} /></Container>
+  if (!catalog || !pkg) {
+    return (
+      <Container className="py-5 text-center">
+        <Alert variant="warning">Package not found. <Link to="/packages">Back to packages</Link></Alert>
+      </Container>
+    )
+  }
+  if (editBooking && editBooking.package_id !== pkg.id) {
+    return <Container className="py-5"><ErrorState message="This booking belongs to a different tour package." /></Container>
+  }
+
+  if (paymentResult) {
     return (
       <Container className="py-5 fade-in">
-        <Row className="justify-content-center">
-          <Col md={7}>
-            <Card className="border-0 shadow-lg text-center">
-              <Card.Body className="p-5">
-                <div style={{ width: '80px', height: '80px', margin: '0 auto' }} className="d-flex align-items-center justify-content-center rounded-circle bg-success-subtle mb-3">
-                  <i className="bi bi-check-circle-fill text-success" style={{ fontSize: '3rem' }}></i>
-                </div>
-                <h2 className="fw-bold text-success mb-2">Booking Successful!</h2>
-                <p className="text-muted mb-4">Your tour has been confirmed. Save your user code — you'll need to show it to the traveler on the day of your trip.</p>
-
-                <div className="bg-light rounded-3 p-4 mb-4">
-                  <p className="text-muted small mb-1">Your User Code</p>
-                  <h3 className="fw-bold text-primary mb-0" style={{ letterSpacing: '0.15em' }}>{successData.userCode}</h3>
-                  <p className="small text-muted mt-2 mb-0">Show this code to your traveler on the trip day.</p>
-                </div>
-
-                <Row className="text-start mb-4">
-                  <Col xs={6}>
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Package</p>
-                      <p className="fw-bold mb-0">{successData.packageName}</p>
-                    </div>
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Travel Date</p>
-                      <p className="fw-bold mb-0">{successData.travelDate}</p>
-                    </div>
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Travelers</p>
-                      <p className="fw-bold mb-0">{successData.travelers}</p>
-                    </div>
-                  </Col>
-                  <Col xs={6}>
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Total Amount</p>
-                      <p className="fw-bold mb-0">{successData.total.toLocaleString()} BDT</p>
-                    </div>
-                    {successData.discount > 0 && (
-                      <div className="mb-3">
-                        <p className="text-muted small mb-0">Discount (35%)</p>
-                        <p className="fw-bold text-success mb-0">-{successData.discount.toLocaleString()} BDT</p>
-                      </div>
-                    )}
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Advance Paid (50%)</p>
-                      <p className="fw-bold text-success mb-0">{successData.advance.toLocaleString()} BDT</p>
-                    </div>
-                    <div className="mb-3">
-                      <p className="text-muted small mb-0">Remaining Due</p>
-                      <p className="fw-bold text-warning mb-0">{successData.due.toLocaleString()} BDT</p>
-                    </div>
-                  </Col>
-                </Row>
-
-                <div className="bg-warning-subtle rounded p-3 mb-4">
-                  <p className="mb-0 small">
-                    <i className="bi bi-info-circle me-1"></i>
-                    Booking Reference: <strong>{successData.bookingRef}</strong>
-                  </p>
-                </div>
-
-                <div className="d-flex gap-2 justify-content-center">
-                  <Button variant="primary" onClick={() => navigate('/my-bookings')}>
-                    <i className="bi bi-list-check me-2"></i>View My Bookings
-                  </Button>
-                  <Button variant="outline-primary" onClick={() => navigate('/packages')}>
-                    Browse More Tours
-                  </Button>
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-        </Row>
+        <Row className="justify-content-center"><Col md={7}>
+          <Card className="border-0 shadow text-center success-card"><Card.Body className="p-5">
+            <i className="bi bi-check-circle-fill text-success" style={{ fontSize: '3rem' }} />
+            <h2 className="fw-bold text-success mt-3">Booking confirmed</h2>
+            <p>Booking reference: <strong>{bookingCode}</strong></p>
+            <p>Advance paid: <strong>{money(paymentResult.advance)}</strong></p>
+            <p>Remaining due on travel day: <strong>{money(paymentResult.remaining)}</strong></p>
+            <p className="small text-muted">Demo transaction: {paymentResult.transaction_id}</p>
+            <div className="d-flex gap-2 justify-content-center">
+              <Button variant="primary" onClick={() => navigate('/my-bookings')}>View My Bookings</Button>
+              <Button variant="outline-primary" onClick={() => navigate('/packages')}>Browse More Tours</Button>
+            </div>
+          </Card.Body></Card>
+        </Col></Row>
       </Container>
     )
   }
 
+  const advanceRate = policies?.payment.advance_rate ?? 0.5
+  const seatsReady = quote && selectedTransport && selectedAvailability
+  const seatsSelected = seatNumbers.length === persons
+
   return (
     <Container className="py-4 fade-in">
       <Link to={`/packages/${pkg.id}`} className="btn btn-outline-primary mb-3">
-        <i className="bi bi-arrow-left me-1"></i>Back to Package
+        <i className="bi bi-arrow-left me-1" />Back to package
       </Link>
+      <h1 className="section-title">{editId ? `Update booking: ${pkg.title}` : `Book: ${pkg.title}`}</h1>
+      <p className="section-subtitle">
+        {editId
+          ? `Update booking ${bookingCode || editId}, review the new quote, then save your changes or request a payment code.`
+          : 'Get a server-calculated quote, pick your seats, and confirm with an email code.'}
+      </p>
 
-      <h1 className="section-title">Book: {pkg.title}</h1>
-      <p className="section-subtitle">Complete your booking in 3 simple steps</p>
+      <ErrorState message={error} onDismiss={() => setError('')} />
+      {notice && <Alert variant="success" dismissible onClose={() => setNotice('')}>{notice}</Alert>}
 
-      <Row>
+      <Row className="g-4">
         <Col lg={8}>
-          {error && <Alert variant="danger">{error}</Alert>}
-
-          {/* Capacity warning */}
           <Card className="border-0 shadow-sm mb-4">
+            <Card.Header className="bg-white"><strong><i className="bi bi-sliders me-2 text-primary" />Trip details</strong></Card.Header>
             <Card.Body>
-              <h5 className="fw-bold mb-3">Seat Availability</h5>
-              <div className="d-flex justify-content-between mb-2">
-                <span>Booked: <strong>{bookedSeats}</strong> / {pkg.capacity}</span>
-                <span>Remaining: <strong className={remainingCapacity > 0 ? 'text-success' : 'text-danger'}>{remainingCapacity}</strong></span>
-              </div>
-              <div className="capacity-bar mb-2">
-                <div
-                  className="capacity-bar-fill"
-                  style={{
-                    width: `${Math.round((bookedSeats / pkg.capacity) * 100)}%`,
-                    background: bookedSeats / pkg.capacity >= 0.8 ? '#dc3545' : bookedSeats / pkg.capacity >= 0.6 ? '#ffc107' : '#198754',
-                  }}
-                />
-              </div>
-              {!canBook && (
-                <Alert variant="danger" className="mt-2 mb-0 py-2">
-                  Only {remainingCapacity} seats left — reduce travelers to continue.
-                </Alert>
+              <Row className="g-3">
+                <Col md={6}>
+                  <Form.Label>Starting district</Form.Label>
+                  <Form.Select value={startDistrictId} onChange={event => setStartDistrictId(event.target.value)} required>
+                    {validStartDistricts.length === 0 && <option value="">No route available</option>}
+                    {validStartDistricts.map(district => <option key={district.id} value={district.id}>{district.name}</option>)}
+                  </Form.Select>
+                </Col>
+                <Col md={6}>
+                  <Form.Label>Destination</Form.Label>
+                  <Form.Control value={divisions.find(item => item.id === pkg.division_id)?.name || pkg.region} disabled />
+                </Col>
+                <Col md={6}>
+                  <Form.Label>Travel date</Form.Label>
+                  <Form.Control type="date" min={localDate()} value={date} onChange={event => setDate(event.target.value)} required />
+                </Col>
+                <Col md={6}>
+                  <Form.Label>Departure time</Form.Label>
+                  <Form.Select value={departureTime} onChange={event => setDepartureTime(event.target.value)}>
+                    {DEPARTURES.map(group => <optgroup key={group.label} label={group.label}>
+                      {group.times.map(time => <option key={time} value={time}>{time}</option>)}
+                    </optgroup>)}
+                  </Form.Select>
+                </Col>
+                <Col md={6}>
+                  <Form.Label>Number of travellers</Form.Label>
+                  <Form.Control
+                    type="number"
+                    min={1}
+                    max={Math.min(selectedTransport?.capacity || 10, 10)}
+                    value={persons}
+                    onChange={event => setPersons(Math.max(1, Number(event.target.value) || 1))}
+                  />
+                </Col>
+                <Col md={6}>
+                  <Form.Label>Transport</Form.Label>
+                  <Form.Select value={transportId} onChange={event => setTransportId(event.target.value)}>
+                    {catalog.transports.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} · {item.type} · {item.capacity} seats
+                      </option>
+                    ))}
+                  </Form.Select>
+                </Col>
+                <Col md={8}>
+                  <Form.Label>Hotel room</Form.Label>
+                  <Form.Select value={roomId} onChange={event => setRoomId(event.target.value)}>
+                    {rooms.map(room => <option key={room.id} value={room.id}>
+                      {room.room_type} · {money(room.price_per_night)}/night · up to {room.capacity}
+                    </option>)}
+                  </Form.Select>
+                </Col>
+                <Col md={4}>
+                  <Form.Label>Nights / meal days</Form.Label>
+                  <Form.Control
+                    type="number"
+                    min={1}
+                    max={7}
+                    value={nights}
+                    onChange={event => setNights(Math.min(7, Math.max(1, Number(event.target.value) || 1)))}
+                  />
+                </Col>
+              </Row>
+            </Card.Body>
+          </Card>
+
+          <Card className="border-0 shadow-sm mb-4">
+            <Card.Header className="bg-white d-flex justify-content-between align-items-center">
+              <strong><i className="bi bi-cup-hot me-2 text-primary" />Restaurant meals</strong>
+              <Form.Check
+                type="switch"
+                id="use-restaurant-menus"
+                label="Pick dishes per day"
+                checked={useRestaurantMenus}
+                onChange={event => setUseRestaurantMenus(event.target.checked)}
+              />
+            </Card.Header>
+            <Card.Body>
+              {useRestaurantMenus ? (
+                <div>
+                  <p className="text-muted">
+                    Choose Day 1 meals on the restaurant page. During a confirmed tour, order each later day from My Profile.
+                    {foodOrders.length > 0 && <strong className="ms-1">{foodOrders.length} meal selection{foodOrders.length === 1 ? '' : 's'} saved.</strong>}
+                  </p>
+                  <Button variant="outline-primary" onClick={openRestaurantMenu}>
+                    <i className="bi bi-shop me-2" />Choose restaurants and meals
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-muted mb-0">
+                  <i className="bi bi-info-circle me-2" />
+                  No meals selected. Your quote will cover transport and hotel only.
+                </p>
               )}
             </Card.Body>
           </Card>
 
-          {/* Tabbed booking flow */}
-          <Card className="border-0 shadow-sm mb-4">
-            <Card.Body>
-              <Tab.Container activeKey={activeTab} onSelect={(k) => k && setActiveTab(k)}>
-                <Nav variant="pills" className="mb-4 booking-step-nav">
-                  <Nav.Item>
-                    <Nav.Link eventKey="details">
-                      <Badge pill bg="primary" className="me-2">1</Badge>
-                      Booking Details
-                    </Nav.Link>
-                  </Nav.Item>
-                  <Nav.Item>
-                    <Nav.Link eventKey="meals">
-                      <Badge pill bg="primary" className="me-2">2</Badge>
-                      Meal Packages
-                    </Nav.Link>
-                  </Nav.Item>
-                  <Nav.Item>
-                    <Nav.Link eventKey="payment">
-                      <Badge pill bg="primary" className="me-2">3</Badge>
-                      Payment
-                    </Nav.Link>
-                  </Nav.Item>
-                </Nav>
+          <Button size="lg" className="w-100 mb-4" onClick={getQuote} disabled={loading}>
+            {loading ? <><MovingVehicle compact />Calculating…</> : (
+              <><i className="bi bi-calculator me-2" />{quote ? 'Refresh server quote' : 'Get server quote'}</>
+            )}
+          </Button>
 
-                <Tab.Content>
-                  {/* TAB 1: Booking Details */}
-                  <Tab.Pane eventKey="details">
-                    <h5 className="fw-bold mb-3"><i className="bi bi-calendar-check me-2"></i>Trip Details</h5>
-                    <Row>
-                      <Col md={6}>
-                        <Form.Group className="mb-3">
-                          <Form.Label>Number of Travelers</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min={1}
-                            max={Math.min(remainingCapacity, 10)}
-                            value={numTravelers}
-                            onChange={(e) => setNumTravelers(Math.max(1, parseInt(e.target.value) || 1))}
-                            required
-                          />
-                          <Form.Text className="text-muted">Max {Math.min(remainingCapacity, 10)} per booking</Form.Text>
-                        </Form.Group>
-                      </Col>
-                      <Col md={6}>
-                        <Form.Group className="mb-3">
-                          <Form.Label>Travel Date</Form.Label>
-                          <Form.Control
-                            type="date"
-                            value={travelDate}
-                            onChange={(e) => setTravelDate(e.target.value)}
-                            min={new Date().toISOString().split('T')[0]}
-                            required
-                          />
-                        </Form.Group>
-                      </Col>
-                    </Row>
+          {quote && (
+            <Card className="border-0 shadow-sm mb-4">
+              <Card.Header className="bg-white"><strong><i className="bi bi-receipt me-2 text-primary" />Price quote</strong></Card.Header>
+              <Card.Body>
+                <div className="d-flex justify-content-between"><span>Transport (one way{selectedTransport?.type.toLowerCase() === 'ac' ? ', AC surcharge included' : ''})</span><strong>{money(quote.transport)}</strong></div>
+                <div className="d-flex justify-content-between"><span>Hotel</span><strong>{money(quote.hotel)}</strong></div>
+                <div className="d-flex justify-content-between"><span>Meals</span><strong>{money(quote.meal)}</strong></div>
+                <div className="d-flex justify-content-between"><span>Subtotal</span><strong>{money(quote.total)}</strong></div>
+                {quote.discount > 0 && (
+                  <div className="d-flex justify-content-between text-success">
+                    <span>Discount ({Math.round((policies?.discount.rate ?? 0.3) * 100)}%)</span>
+                    <strong>-{money(quote.discount)}</strong>
+                  </div>
+                )}
+                <hr />
+                <div className="d-flex justify-content-between fs-5"><strong>Total</strong><strong>{money(quote.final_total)}</strong></div>
+                <div className="d-flex justify-content-between text-primary fw-semibold">
+                  <span>Advance to pay now</span><span>{money(Math.round(quote.final_total * advanceRate))}</span>
+                </div>
+                <small className="text-muted">
+                  Route: {quote.distanceKm} km · Fare base/person: {money(quote.fareBasePerPerson)} · AC surcharge/seat: {money(quote.acSurchargePerSeat)}
+                </small>
+              </Card.Body>
+            </Card>
+          )}
 
-                    <h6 className="fw-bold mt-3 mb-2"><i className="bi bi-building me-2"></i>Hotel Room</h6>
-                    <Row>
-                      <Col md={8}>
-                        <Form.Group className="mb-3">
-                          <Form.Label>Room Type</Form.Label>
-                          <Form.Select value={roomId} onChange={(e) => setRoomId(e.target.value)}>
-                            <option value="">No hotel room</option>
-                            {rooms.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.room_type} — {r.price_per_night.toLocaleString()} BDT/night
-                              </option>
-                            ))}
-                          </Form.Select>
-                        </Form.Group>
-                      </Col>
-                      <Col md={4}>
-                        <Form.Group className="mb-3">
-                          <Form.Label>Nights</Form.Label>
-                          <Form.Control
-                            type="number"
-                            min={1}
-                            max={pkg.duration_days}
-                            value={numNights}
-                            onChange={(e) => setNumNights(Math.max(1, parseInt(e.target.value) || 1))}
-                            disabled={!roomId}
-                          />
-                        </Form.Group>
-                      </Col>
-                    </Row>
-
-                    <Button variant="primary" size="lg" className="w-100 mt-2" onClick={() => setActiveTab('meals')} disabled={!canBook}>
-                      Next: Meal Packages <i className="bi bi-arrow-right ms-2"></i>
-                    </Button>
-                  </Tab.Pane>
-
-                  {/* TAB 2: Meal Packages */}
-                  <Tab.Pane eventKey="meals">
-                    <h6 className="fw-bold mt-2 mb-3">
-                      <i className="bi bi-egg-fried me-2"></i>Meal Packages
-                      <Badge bg="primary" className="ms-2">Up to {days.length} days</Badge>
-                    </h6>
-
-                    <Tab.Container activeKey={activeDay} onSelect={(k) => k && setActiveDay(Number(k))}>
-                      <Nav variant="tabs" className="mb-3 flex-wrap">
-                        {days.map((d) => {
-                          const dm = dayMeals[d]
-                          const selectedCount = dm ? [dm.breakfast, dm.lunch, dm.dinner].filter(Boolean).length : 0
-                          return (
-                            <Nav.Item key={d}>
-                              <Nav.Link eventKey={d} className="meal-day-tab">
-                                Day {d}
-                                {selectedCount > 0 && (
-                                  <Badge pill bg="success" className="ms-1">{selectedCount}</Badge>
-                                )}
-                              </Nav.Link>
-                            </Nav.Item>
-                          )
-                        })}
-                      </Nav>
-                      <Tab.Content>
-                        {days.map((d) => (
-                          <Tab.Pane key={d} eventKey={d}>
-                            <DayMealSelector
-                              day={d}
-                              breakfastItems={breakfastItems}
-                              lunchItems={lunchItems}
-                              dinnerItems={dinnerItems}
-                              selected={dayMeals[d] || { breakfast: null, lunch: null, dinner: null }}
-                              onSelect={handleMealSelect}
-                            />
-                          </Tab.Pane>
-                        ))}
-                      </Tab.Content>
-                    </Tab.Container>
-
-                    <div className="d-flex gap-2 mt-3">
-                      <Button variant="outline-primary" size="lg" onClick={() => setActiveTab('details')}>
-                        <i className="bi bi-arrow-left me-2"></i>Back
+          {seatsReady && (
+            <Card className="border-0 shadow-sm mb-4">
+              <Card.Header className="bg-white d-flex justify-content-between align-items-center">
+                <strong><i className="bi bi-grid-3x3-gap me-2 text-primary" />Select seats</strong>
+                <Badge bg="secondary">{selectedAvailability.left} available</Badge>
+              </Card.Header>
+              <Card.Body>
+                <p className="text-muted small">
+                  Choose {persons} different seat{persons === 1 ? '' : 's'}. Taken seats are greyed out.
+                </p>
+                <div className="seat-map">
+                  {Array.from({ length: selectedAvailability.capacity }, (_, index) => index + 1).map(number => {
+                    const taken = selectedAvailability.booked_seats.includes(number)
+                    const chosen = seatNumbers.includes(number)
+                    return (
+                      <Button
+                        key={number}
+                        size="sm"
+                        disabled={taken}
+                        variant={chosen ? 'primary' : taken ? 'secondary' : 'outline-success'}
+                        onClick={() => toggleSeat(number)}
+                        aria-pressed={chosen}
+                        aria-label={`Seat ${number}${taken ? ' (taken)' : ''}`}
+                      >
+                        {number}
                       </Button>
-                      <Button variant="primary" size="lg" className="flex-grow-1" onClick={() => setActiveTab('payment')}>
-                        Next: Payment <i className="bi bi-arrow-right ms-2"></i>
-                      </Button>
-                    </div>
-                  </Tab.Pane>
+                    )
+                  })}
+                </div>
+                <p className="mt-3 mb-0 small">
+                  Selected seats: <strong>{seatNumbers.join(', ') || 'none'}</strong>
+                  {seatsSelected && <span className="text-success ms-2"><i className="bi bi-check-circle me-1" />All travellers have a seat</span>}
+                </p>
+              </Card.Body>
+            </Card>
+          )}
 
-                  {/* TAB 3: Payment */}
-                  <Tab.Pane eventKey="payment">
-                    <h5 className="fw-bold mb-3"><i className="bi bi-credit-card me-2"></i>Payment Details</h5>
+          {editId && quote && seatsSelected && (
+            <Button variant="success" className="w-100 mb-4" onClick={saveChanges} disabled={loading}>
+              {loading ? 'Saving changes…' : <><i className="bi bi-check2-circle me-2" />Save booking changes</>}
+            </Button>
+          )}
 
-                    {/* Price breakdown */}
-                    <div className="bg-light rounded p-3 mb-4">
-                      <h6 className="fw-bold mb-3">Price Breakdown</h6>
-                      <div className="d-flex justify-content-between mb-2">
-                        <span>Package ({numTravelers} × {pkg.price_per_person.toLocaleString()})</span>
-                        <span>{packageTotal.toLocaleString()} BDT</span>
-                      </div>
-                      {selectedRoom && (
-                        <div className="d-flex justify-content-between mb-2">
-                          <span>{selectedRoom.room_type} ({numNights} nights)</span>
-                          <span>{hotelTotal.toLocaleString()} BDT</span>
-                        </div>
-                      )}
-                      {mealsTotalForAll > 0 && (
-                        <div className="d-flex justify-content-between mb-2">
-                          <span>Meals ({numTravelers} travelers)</span>
-                          <span>{mealsTotalForAll.toLocaleString()} BDT</span>
-                        </div>
-                      )}
-                      <div className="d-flex justify-content-between mb-2 text-muted">
-                        <span>Subtotal</span>
-                        <span>{subtotal.toLocaleString()} BDT</span>
-                      </div>
-                      {eligibleForDiscount && (
-                        <div className="d-flex justify-content-between mb-2 text-success fw-bold">
-                          <span><i className="bi bi-tags me-1"></i>Discount (35% on bills above 5,000)</span>
-                          <span>-{discountAmount.toLocaleString()} BDT</span>
-                        </div>
-                      )}
-                      <hr />
-                      <div className="d-flex justify-content-between fw-bold mb-1">
-                        <span>Total</span>
-                        <span className="text-primary">{grandTotal.toLocaleString()} BDT</span>
-                      </div>
-                    </div>
-
-                    {/* Payment method */}
-                    <Form onSubmit={handlePaymentSubmit}>
-                      <Form.Group className="mb-4">
-                        <Form.Label>Payment Method</Form.Label>
-                        <Form.Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
-                          <option value="bKash">bKash</option>
-                          <option value="Nagad">Nagad</option>
-                          <option value="Rocket">Rocket</option>
-                        </Form.Select>
-                      </Form.Group>
-
-                      {/* Advance & Due breakdown */}
-                      <div className="bg-primary-subtle rounded p-4 mb-4">
-                        <div className="d-flex justify-content-between mb-3">
-                          <div>
-                            <p className="text-muted small mb-0">Advance Payment (50%)</p>
-                            <h4 className="text-success fw-bold mb-0">{advancePaid.toLocaleString()} BDT</h4>
-                          </div>
-                          <div className="text-end">
-                            <p className="text-muted small mb-0">Remaining Due (50%)</p>
-                            <h4 className="text-warning fw-bold mb-0">{remainingDue.toLocaleString()} BDT</h4>
-                          </div>
-                        </div>
-                        <p className="small text-muted mb-0">
-                          <i className="bi bi-info-circle me-1"></i>
-                          You pay half now and the remaining amount on the trip day.
-                        </p>
-                      </div>
-
-                      <div className="d-flex gap-2">
-                        <Button variant="outline-primary" size="lg" onClick={() => setActiveTab('meals')}>
-                          <i className="bi bi-arrow-left me-2"></i>Back
-                        </Button>
-                        <Button type="submit" variant="success" size="lg" className="flex-grow-1" disabled={submitting || !canBook}>
-                          {submitting ? 'Processing...' : (
-                            <><i className="bi bi-shield-lock me-2"></i>Pay {advancePaid.toLocaleString()} BDT & Confirm Booking</>
-                          )}
-                        </Button>
-                      </div>
-                    </Form>
-                  </Tab.Pane>
-                </Tab.Content>
-              </Tab.Container>
-            </Card.Body>
-          </Card>
+          {quote && (
+            <Card className="border-0 shadow-sm">
+              <Card.Header className="bg-white"><strong><i className="bi bi-credit-card me-2 text-primary" />Payment (demo only)</strong></Card.Header>
+              <Card.Body>
+                <Alert variant="warning" className="small">
+                  <i className="bi bi-exclamation-triangle me-2" />
+                  No real payment is processed. A six-digit verification code is sent to your registered email.
+                </Alert>
+                <Form onSubmit={startPayment}>
+                  <Row className="g-3">
+                    <Col md={6}>
+                      <Form.Label>Payment method</Form.Label>
+                      <Form.Select value={method} onChange={event => setMethod(event.target.value)}>
+                        <option value="Bkash">bKash</option>
+                        <option value="Nagad">Nagad</option>
+                        <option value="Rocket">Rocket</option>
+                        <option value="Bank">Bank</option>
+                      </Form.Select>
+                    </Col>
+                    <Col md={6}>
+                      <Form.Label>{method === 'Bank' ? 'Bank account number' : 'Wallet mobile number'}</Form.Label>
+                      <Form.Control
+                        value={account}
+                        onChange={event => setAccount(event.target.value)}
+                        required
+                        placeholder={method === 'Bank' ? '6 to 24 digits' : '01XXXXXXXXX'}
+                      />
+                    </Col>
+                  </Row>
+                  <Button type="submit" className="w-100 mt-3" size="lg" disabled={loading || !seatsSelected}>
+                    {loading ? 'Please wait…' : bookingId
+                      ? editId ? 'Update booking and request payment OTP' : 'Request payment OTP'
+                      : `Create booking and pay ${money(Math.round(quote.final_total * advanceRate))}`}
+                  </Button>
+                  {!seatsSelected && (
+                    <p className="text-center text-muted small mt-2 mb-0">
+                      Select {persons} seat{persons === 1 ? '' : 's'} to continue.
+                    </p>
+                  )}
+                </Form>
+              </Card.Body>
+            </Card>
+          )}
         </Col>
 
-        {/* Summary sidebar */}
         <Col lg={4}>
-          <div className="booking-summary-card fade-in">
-            <h5 className="fw-bold mb-3">Booking Summary</h5>
-            <div className="mb-2 d-flex" style={{ height: '120px', overflow: 'hidden', borderRadius: '8px' }}>
-              <img
-                src={pkg.image_url || getTourPackageImage(pkg.title)}
-                alt={pkg.title}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-            </div>
-            <p className="fw-bold mb-1">{pkg.title}</p>
-            <p className="text-muted small mb-3">{pkg.region} · {pkg.duration_days} days</p>
-            <hr />
-            <div className="d-flex justify-content-between mb-2">
-              <span>Package ({numTravelers} × {pkg.price_per_person.toLocaleString()})</span>
-              <span>{packageTotal.toLocaleString()} BDT</span>
-            </div>
-            {selectedRoom && (
-              <div className="d-flex justify-content-between mb-2">
-                <span>{selectedRoom.room_type} ({numNights} nights)</span>
-                <span>{hotelTotal.toLocaleString()} BDT</span>
-              </div>
-            )}
-            {mealsTotalForAll > 0 && (
-              <div className="d-flex justify-content-between mb-2">
-                <span>Meals ({numTravelers} travelers)</span>
-                <span>{mealsTotalForAll.toLocaleString()} BDT</span>
-              </div>
-            )}
-            {eligibleForDiscount && (
-              <div className="d-flex justify-content-between mb-2 text-success fw-bold">
-                <span><i className="bi bi-tags me-1"></i>Discount (35%)</span>
-                <span>-{discountAmount.toLocaleString()} BDT</span>
-              </div>
-            )}
-            <hr />
-            <div className="d-flex justify-content-between fw-bold mb-1">
-              <span>Total</span>
-              <span className="text-primary">{grandTotal.toLocaleString()} BDT</span>
-            </div>
-            <div className="d-flex justify-content-between small text-muted mb-1">
-              <span>Advance (50%)</span>
-              <span className="text-success fw-semibold">{advancePaid.toLocaleString()} BDT</span>
-            </div>
-            <div className="d-flex justify-content-between small">
-              <span>Remaining Due (50%)</span>
-              <span className="text-warning fw-semibold">{remainingDue.toLocaleString()} BDT</span>
+          <div
+            className="booking-summary-card"
+            style={regionColors ? {
+              '--summary-gradient': regionColors.gradient,
+              '--summary-soft': regionColors.soft,
+            } as React.CSSProperties : undefined}
+          >
+            <img className="booking-summary-image" src={pkg.image_url || getTourPackageImage(pkg.title)} alt={pkg.title} />
+            <div className="p-3">
+              <h5 className="fw-bold mb-1">{pkg.title}</h5>
+              <p className="text-muted small mb-3">{pkg.region} · {pkg.locations.join(' → ')}</p>
+              <dl className="summary-list mb-3">
+                <div><dt>Departure</dt><dd>{date || 'Select a date'} at {departureTime}</dd></div>
+                <div><dt>Travellers</dt><dd>{persons}</dd></div>
+                <div><dt>Nights</dt><dd>{nights}</dd></div>
+                <div><dt>Transport</dt><dd>{selectedTransport?.name || 'Not chosen'}</dd></div>
+                <div><dt>Seats</dt><dd>{seatNumbers.join(', ') || 'Not selected'}</dd></div>
+                <div><dt>Meals</dt><dd>{foodOrders.length ? `${foodOrders.length} selection${foodOrders.length === 1 ? '' : 's'}` : 'None'}</dd></div>
+              </dl>
+              {quote && (
+                <div className="summary-total">
+                  <span>Total</span>
+                  <strong>{money(quote.final_total)}</strong>
+                </div>
+              )}
+              {selectedAvailability && (
+                <p className="small text-muted mt-2 mb-0">
+                  <i className="bi bi-people me-1" />
+                  {selectedAvailability.left} of {selectedAvailability.capacity} seats left on this date
+                </p>
+              )}
             </div>
           </div>
         </Col>
       </Row>
 
-      {/* OTP Modal */}
-      <Modal show={showOtpModal} onHide={() => { setShowOtpModal(false); setSubmitting(false) }} centered backdrop="static">
-        <Modal.Header>
-          <Modal.Title><i className="bi bi-shield-lock me-2"></i>OTP Verification</Modal.Title>
-        </Modal.Header>
+      <Modal show={showOtp} onHide={() => setShowOtp(false)} centered backdrop="static">
+        <Modal.Header closeButton><Modal.Title>Verify your payment</Modal.Title></Modal.Header>
         <Modal.Body>
-          <p className="mb-3">A 6-digit verification code has been sent to your email address. Please enter it below to confirm your booking.</p>
-          <p className="small text-muted mb-3">
-            Transaction ID: <strong>{generatedTransactionId}</strong>
-          </p>
-          {otpError && <Alert variant="danger">{otpError}</Alert>}
-          <InputGroup className="mb-3">
-            <InputGroup.Text><i className="bi bi-key"></i></InputGroup.Text>
-            <Form.Control
-              type="text"
-              value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, '').substring(0, 6))}
-              placeholder="Enter 6-digit code"
-              style={{ fontSize: '1.5rem', letterSpacing: '0.5rem', textAlign: 'center' }}
-            />
-          </InputGroup>
+          <p className="mb-2">A six-digit code was sent to <strong>{sentTo}</strong>. Enter it to confirm your booking.</p>
+          {bookingCode && <p className="mb-2">Booking reference: <strong>{bookingCode}</strong></p>}
+          {error && <ErrorState message={error} onDismiss={() => setError('')} />}
+          <Form.Control
+            inputMode="numeric"
+            maxLength={6}
+            value={otp}
+            onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+            aria-label="Six-digit email code"
+            className="text-center otp-input"
+            autoFocus
+          />
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onClick={() => { setShowOtpModal(false); setSubmitting(false) }}>
-            Cancel
-          </Button>
-          <Button variant="primary" onClick={verifyOtpAndConfirm} disabled={otpInput.length !== 6}>
-            Verify & Confirm Booking
+          <Button variant="outline-secondary" onClick={() => setShowOtp(false)}>Cancel</Button>
+          <Button onClick={confirmPayment} disabled={loading || otp.length !== 6}>
+            {loading ? 'Verifying…' : 'Verify and confirm'}
           </Button>
         </Modal.Footer>
       </Modal>
     </Container>
-  )
-}
-
-function DayMealSelector({
-  day,
-  breakfastItems,
-  lunchItems,
-  dinnerItems,
-  selected,
-  onSelect,
-}: {
-  day: number
-  breakfastItems: MealItem[]
-  lunchItems: MealItem[]
-  dinnerItems: MealItem[]
-  selected: DayMeals
-  onSelect: (day: number, mealType: 'breakfast' | 'lunch' | 'dinner', item: MealItem | null) => void
-}) {
-  return (
-    <div>
-      <p className="text-muted small mb-3">Select meals for Day {day}. Click a meal to select or deselect it.</p>
-      <MealSection title="Breakfast" icon="bi-cup-hot" items={breakfastItems} selected={selected.breakfast} onSelect={(item) => onSelect(day, 'breakfast', item)} />
-      <MealSection title="Lunch" icon="bi-egg-fried" items={lunchItems} selected={selected.lunch} onSelect={(item) => onSelect(day, 'lunch', item)} />
-      <MealSection title="Dinner" icon="bi-moon-stars" items={dinnerItems} selected={selected.dinner} onSelect={(item) => onSelect(day, 'dinner', item)} />
-    </div>
-  )
-}
-
-function MealSection({
-  title,
-  icon,
-  items,
-  selected,
-  onSelect,
-}: {
-  title: string
-  icon: string
-  items: MealItem[]
-  selected: MealItem | null
-  onSelect: (item: MealItem | null) => void
-}) {
-  return (
-    <div className="mb-3">
-      <h6 className="fw-bold mb-2"><i className={`bi ${icon} me-1`}></i>{title}</h6>
-      <Row xs={1} sm={2} md={3} className="g-2">
-        {items.map((item) => (
-          <Col key={item.id}>
-            <div
-              className={`meal-card ${selected?.id === item.id ? 'selected' : ''}`}
-              onClick={() => onSelect(selected?.id === item.id ? null : item)}
-            >
-              <div className="d-flex justify-content-between align-items-center">
-                <span className="fw-semibold small">{item.name}</span>
-                <span className="text-primary fw-bold small">{item.price} TK</span>
-              </div>
-              {item.description && <p className="text-muted mb-0 mt-1" style={{ fontSize: '0.75rem' }}>{item.description}</p>}
-            </div>
-          </Col>
-        ))}
-      </Row>
-    </div>
   )
 }

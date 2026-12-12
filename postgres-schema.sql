@@ -94,6 +94,9 @@ CREATE TABLE IF NOT EXISTS feedback (
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS gender TEXT CHECK (gender IN ('male','female'));
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS price_per_person DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS duration_days BIGINT NOT NULL DEFAULT 3 CHECK (duration_days > 0);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS distance_km DOUBLE PRECISION NOT NULL DEFAULT 0;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS departure_time TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_amount DOUBLE PRECISION NOT NULL DEFAULT 0;
@@ -101,6 +104,28 @@ ALTER TABLE meal_items ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT 
 ALTER TABLE hotel_rooms ADD COLUMN IF NOT EXISTS bed_count BIGINT NOT NULL DEFAULT 1 CHECK (bed_count > 0);
 ALTER TABLE booking_snack_selections ADD COLUMN IF NOT EXISTS persons BIGINT NOT NULL DEFAULT 1 CHECK (persons > 0);
 ALTER TABLE booking_meal_selections ADD COLUMN IF NOT EXISTS persons BIGINT NOT NULL DEFAULT 1 CHECK (persons > 0);
+UPDATE packages SET
+  price_per_person = CASE name
+    WHEN 'Southern Delta Escape' THEN 5500
+    WHEN 'Floating Market Tour' THEN 4000
+    WHEN 'Durga Sagar and Bhola Trip' THEN 3500
+    WHEN 'Sundarbans Adventure' THEN 7000
+    WHEN 'Bagerhat Heritage Tour' THEN 2500
+    WHEN 'Tagore Literary Trail' THEN 4500
+  END,
+  image_url = CASE name
+    WHEN 'Southern Delta Escape' THEN 'https://images.pexels.com/photos/39164230/pexels-photo-39164230.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+    WHEN 'Floating Market Tour' THEN 'https://images.pexels.com/photos/16252643/pexels-photo-16252643.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+    WHEN 'Durga Sagar and Bhola Trip' THEN 'https://images.pexels.com/photos/9487658/pexels-photo-9487658.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+    WHEN 'Sundarbans Adventure' THEN 'https://images.pexels.com/photos/38789847/pexels-photo-38789847.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+    WHEN 'Bagerhat Heritage Tour' THEN 'https://images.pexels.com/photos/33454440/pexels-photo-33454440.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+    WHEN 'Tagore Literary Trail' THEN 'https://images.pexels.com/photos/2923463/pexels-photo-2923463.jpeg?auto=compress&cs=tinysrgb&h=650&w=940'
+  END
+WHERE name IN (
+  'Southern Delta Escape', 'Floating Market Tour', 'Durga Sagar and Bhola Trip',
+  'Sundarbans Adventure', 'Bagerhat Heritage Tour', 'Tagore Literary Trail'
+) AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE name = 'package-display-metadata-v1');
+INSERT INTO schema_migrations(name) VALUES ('package-display-metadata-v1') ON CONFLICT(name) DO NOTHING;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_ci ON users(LOWER(username));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_feedback_booking ON feedback(booking_id) WHERE booking_id IS NOT NULL;

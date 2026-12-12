@@ -19,7 +19,7 @@ A full-stack travel planning and booking application for exploring tour packages
 
 ## Tech stack
 
-- **Frontend:** HTML, CSS, vanilla JavaScript, Bootstrap 5
+- **Frontend:** React, TypeScript, Vite, Bootstrap 5
 - **Backend:** Node.js and Express 5 REST API
 - **Database:** PostgreSQL (for example, Supabase), accessed with `pg`
 - **Authentication:** JWT in cookies; passwords hashed with bcryptjs
@@ -40,8 +40,9 @@ For password-reset and payment codes on Render, configure `BREVO_API_KEY` and `M
 ### Configure the database
 
 1. Create a Supabase project and copy its PostgreSQL connection string from **Project Settings → Database → Connection string**. Use the session-pooler connection string if the direct connection is unavailable from Render.
-2. Set `DATABASE_URL` in your local `.env` file and in Render's environment variables. Keep the connection string private.
-3. Start the server with `npm start`. On first startup, the app creates the schema and loads the catalog seed data. User accounts and bookings are stored in PostgreSQL and survive Render restarts and redeploys.
+2. Set `DATABASE_URL` in your local `.env` file and in Render's environment variables. Set `ADMIN_PASSWORD` to a strong private value to provision the initial admin account, and optionally set `ADMIN_EMAIL`. Keep all credentials private.
+3. Build the client with `npm --prefix client install` and `npm --prefix client run build`, then start the server with `npm start`. In development, run the API with `npm start` and the client with `npm --prefix client run dev`; Vite proxies `/api` and `/images` to the server on port 3000.
+4. On first startup, the app applies additive schema changes and loads the catalog seed data. User accounts and bookings are stored in PostgreSQL and survive Render restarts and redeploys.
 
 The database must be reachable over SSL. Supabase Free has usage and inactivity limits that can change; check its current plan details. Existing data in a local `travel.db` file is not automatically copied; export/import it separately if you need to preserve local accounts or bookings.
 
@@ -55,6 +56,9 @@ All API routes are prefixed with `/api`:
 |---|---|
 | `/auth` | Registration, login, profile, and password flows |
 | `/catalog` | Destinations, packages, transport, rooms, and meals |
+| `/catalog/packages/:id` | Package detail and ordered stops |
+| `/catalog/policies` | Discount, payment, and cancellation policy |
+| `/catalog/health` | Database-backed health check |
 | `/bookings` | Quotes, seat availability, booking management |
 | `/payments` | Email OTP and demo payment confirmation |
 | `/feedback` | Submit and view feedback |

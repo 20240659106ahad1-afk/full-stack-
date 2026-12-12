@@ -6,6 +6,10 @@ const mailFailure = e => {
     return 'Password reset email is not configured. Ask the administrator to set BREVO_API_KEY and MAIL_FROM in Render.';
   if (/MAIL_FROM must be a verified email address/.test(e.message || ''))
     return 'The email sender is missing or unverified. Ask the administrator to check MAIL_FROM in Render.';
+  if (/Brevo 401/.test(e.message || ''))
+    return 'The email provider rejected this server. Ask the administrator to allow this IP address in their Brevo security settings.';
+  if (/Brevo 403/.test(e.message || ''))
+    return 'The email provider refused the request. Ask the administrator to check the Brevo API key and sender account.';
   if (process.env.NODE_ENV === 'production') return 'Could not send the email. Please try again later';
   if (e.code === 'EAUTH' || e.responseCode === 535)
     return 'Email login was rejected. Check SMTP_USER and make sure SMTP_PASS is your Brevo SMTP key, not an API key.';

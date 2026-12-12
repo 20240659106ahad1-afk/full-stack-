@@ -1,13 +1,17 @@
 import { useState, type FormEvent } from 'react'
-import { Card, Form, Button, Alert, Container, InputGroup, ProgressBar } from 'react-bootstrap'
+import { Card, Form, Button, Alert, Container, InputGroup, ProgressBar, Row, Col } from 'react-bootstrap'
 import { Link, useNavigate } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
+import { api } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import type { Profile } from '../types'
 import { checkPasswordStrength, getPasswordFeedback, getPasswordColor } from '../lib/passwordStrength'
 
 export default function Register() {
   const navigate = useNavigate()
+  const { setAuthenticatedUser } = useAuth()
   const [username, setUsername] = useState('')
-  const [fullName, setFullName] = useState('')
+  const [age, setAge] = useState('')
+  const [gender, setGender] = useState('')
   const [mobile, setMobile] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -25,16 +29,17 @@ export default function Register() {
       return
     }
     setUsernameStatus('checking')
-    const { data } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('username', value)
-      .maybeSingle()
-    setUsernameStatus(data ? 'taken' : 'available')
+    try {
+      const status = await api<{ valid: boolean; available: boolean }>(`/auth/username-available?u=${encodeURIComponent(value)}`)
+      setUsernameStatus(status.valid && status.available ? 'available' : 'taken')
+    } catch {
+      setUsernameStatus('idle')
+      setError('Could not check username availability. Try again.')
+    }
   }
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
     setError('')
 
     if (password !== confirmPassword) {
@@ -54,26 +59,16 @@ export default function Register() {
 
     setLoading(true)
 
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          username,
-          full_name: fullName,
-          mobile,
-        },
-      },
-    })
-
-    if (error) {
-      setError(error.message)
-      setLoading(false)
-      return
-    }
-
-    if (data.user) {
+    try {
+      const user = await api<Profile>('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ username, age: Number(age), gender, email, mobile, password }),
+      })
+      setAuthenticatedUser(user)
       navigate('/')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not create your account')
+      setLoading(false)
     }
   }
 
@@ -81,120 +76,149 @@ export default function Register() {
     <Container>
       <Card className="auth-card fade-in" style={{ maxWidth: 560 }}>
         <Card.Body>
-          <h2 className="text-center fw-bold mb-1">Create Account</h2>
-          <p className="text-center text-muted mb-4">Join Bangladesh Travel & Tours</p>
+          <div className="text-center mb-4">
+            <i className="bi bi-person-plus auth-card-icon" />
+            <h2 className="fw-bold mb-1">Create your account</h2>
+            <p className="text-muted mb-0">Join Travel Bangladesh to start booking tours</p>
+          </div>
 
-          {error && <Alert variant="danger">{error}</Alert>}
+          {error && <Alert variant="danger"><i className="bi bi-exclamation-circle me-2" />{error}</Alert>}
 
           <Form onSubmit={handleSubmit}>
             <Form.Group className="mb-3">
               <Form.Label>Username</Form.Label>
               <InputGroup>
-                <InputGroup.Text><i className="bi bi-person"></i></InputGroup.Text>
+                <InputGroup.Text><i className="bi bi-person" /></InputGroup.Text>
                 <Form.Control
                   type="text"
                   value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value)
-                    checkUsername(e.target.value)
+                  onChange={event => {
+                    setUsername(event.target.value)
+                    checkUsername(event.target.value)
                   }}
                   required
                   placeholder="Choose a unique username"
                   minLength={3}
-                  maxLength={30}
+                  maxLength={20}
+                  autoComplete="username"
                 />
                 {usernameStatus === 'checking' && (
-                  <InputGroup.Text><i className="bi bi-arrow-clockwise spin"></i></InputGroup.Text>
+                  <InputGroup.Text><i className="bi bi-arrow-clockwise spin" /></InputGroup.Text>
                 )}
                 {usernameStatus === 'available' && (
-                  <InputGroup.Text className="text-success"><i className="bi bi-check-circle-fill"></i></InputGroup.Text>
+                  <InputGroup.Text className="text-success"><i className="bi bi-check-circle-fill" /></InputGroup.Text>
                 )}
                 {usernameStatus === 'taken' && (
-                  <InputGroup.Text className="text-danger"><i className="bi bi-x-circle-fill"></i></InputGroup.Text>
+                  <InputGroup.Text className="text-danger"><i className="bi bi-x-circle-fill" /></InputGroup.Text>
                 )}
               </InputGroup>
               {usernameStatus === 'available' && (
-                <Form.Text className="text-success">Username is available</Form.Text>
+                <Form.Text className="text-success"><i className="bi bi-check-circle me-1" />Username is available</Form.Text>
               )}
               {usernameStatus === 'taken' && (
-                <Form.Text className="text-danger">This username is already taken</Form.Text>
+                <Form.Text className="text-danger"><i className="bi bi-x-circle me-1" />This username is already taken</Form.Text>
               )}
             </Form.Group>
 
+            <Row className="g-3">
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Age</Form.Label>
+                  <Form.Control
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={age}
+                    onChange={event => setAge(event.target.value)}
+                    required
+                  />
+                </Form.Group>
+              </Col>
+              <Col sm={6}>
+                <Form.Group className="mb-3">
+                  <Form.Label>Gender</Form.Label>
+                  <Form.Select value={gender} onChange={event => setGender(event.target.value)} required>
+                    <option value="">Choose gender</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                  </Form.Select>
+                </Form.Group>
+              </Col>
+            </Row>
+
             <Form.Group className="mb-3">
-              <Form.Label>Full Name</Form.Label>
-              <Form.Control
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Your full name"
-              />
+              <Form.Label>Mobile number</Form.Label>
+              <InputGroup>
+                <InputGroup.Text><i className="bi bi-phone" /></InputGroup.Text>
+                <Form.Control
+                  type="tel"
+                  value={mobile}
+                  onChange={event => setMobile(event.target.value)}
+                  placeholder="01XXXXXXXXX"
+                  pattern="01[0-9]{9}"
+                  required
+                  autoComplete="tel"
+                />
+              </InputGroup>
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <Form.Label>Mobile Number</Form.Label>
-              <Form.Control
-                type="tel"
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                placeholder="01XXXXXXXXX"
-                pattern="01[0-9]{9}"
-              />
-            </Form.Group>
-
-            <Form.Group className="mb-3">
-              <Form.Label>Email Address</Form.Label>
-              <Form.Control
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                placeholder="you@example.com"
-                autoComplete="email"
-              />
+              <Form.Label>Email address</Form.Label>
+              <InputGroup>
+                <InputGroup.Text><i className="bi bi-envelope" /></InputGroup.Text>
+                <Form.Control
+                  type="email"
+                  value={email}
+                  onChange={event => setEmail(event.target.value)}
+                  required
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                />
+              </InputGroup>
+              <Form.Text className="text-muted">Payment verification codes are sent here.</Form.Text>
             </Form.Group>
 
             <Form.Group className="mb-3">
               <Form.Label>Password</Form.Label>
-              <Form.Control
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                placeholder="At least 8 characters"
-                autoComplete="new-password"
-              />
+              <InputGroup>
+                <InputGroup.Text><i className="bi bi-lock" /></InputGroup.Text>
+                <Form.Control
+                  type="password"
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  required
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                />
+              </InputGroup>
               {strength && (
                 <div className="mt-2">
-                  <ProgressBar
-                    variant={getPasswordColor(strength)}
-                    now={strengthPercent}
-                    style={{ height: '6px' }}
-                  />
-                  <Form.Text className={`text-${getPasswordColor(strength)}`}>
-                    {getPasswordFeedback(strength)}
-                  </Form.Text>
+                  <ProgressBar variant={getPasswordColor(strength)} now={strengthPercent} style={{ height: '6px' }} />
+                  <Form.Text className={`text-${getPasswordColor(strength)}`}>{getPasswordFeedback(strength)}</Form.Text>
                 </div>
               )}
             </Form.Group>
 
             <Form.Group className="mb-3">
-              <Form.Label>Confirm Password</Form.Label>
-              <Form.Control
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                placeholder="Re-enter your password"
-                autoComplete="new-password"
-              />
+              <Form.Label>Confirm password</Form.Label>
+              <InputGroup>
+                <InputGroup.Text><i className="bi bi-lock-fill" /></InputGroup.Text>
+                <Form.Control
+                  type="password"
+                  value={confirmPassword}
+                  onChange={event => setConfirmPassword(event.target.value)}
+                  required
+                  placeholder="Re-enter your password"
+                  autoComplete="new-password"
+                />
+              </InputGroup>
               {confirmPassword && password !== confirmPassword && (
                 <Form.Text className="text-danger">Passwords do not match</Form.Text>
               )}
             </Form.Group>
 
             <Button type="submit" variant="primary" className="w-100 mb-3" disabled={loading || usernameStatus === 'taken'}>
-              {loading ? 'Creating account...' : 'Create Account'}
+              {loading ? 'Creating account…' : 'Create Account'}
             </Button>
           </Form>
 
