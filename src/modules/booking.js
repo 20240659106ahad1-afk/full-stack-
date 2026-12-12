@@ -171,7 +171,7 @@ r.post('/', auth, async (q, res) => {
       }
       const saveSeat = db.prepare('insert into booking_seats(booking_id,seat_number) values(?,?)');
       for (const number of seatNumbers) await saveSeat.run(i.lastInsertRowid, number);
-      return { id: i.lastInsertRowid, customer_code: code };
+      return { id: i.lastInsertRowid };
     })();
     res.status(201).json(row);
   } catch (error) {
@@ -339,7 +339,7 @@ function refundFor(b) {
 r.get('/mine', auth, async (q, res) =>
   res.json((await withMeals(await db.prepare(BOOKINGS + ' where b.user_id = ? order by b.id desc').all(q.user.id))).map(b => {
     let refund_preview = 0; try { refund_preview = refundFor(b); } catch {}
-    return { ...b, refund_preview };
+    return { ...b, customer_code: b.status === 'confirmed' ? b.customer_code : null, refund_preview };
   })));
 
 r.get('/:id', auth, async (q, res) => {
@@ -348,7 +348,7 @@ r.get('/:id', auth, async (q, res) => {
   const [booking] = await withMeals(await db.prepare(BOOKINGS + ' where b.id = ? and b.user_id = ?')
     .all(bookingId, q.user.id));
   if (!booking || booking.status === 'cancelled') throw bad('Booking not found or cannot be edited');
-  res.json(booking);
+  res.json({ ...booking, customer_code: booking.status === 'confirmed' ? booking.customer_code : null });
 });
 
 r.delete('/:id', auth, async (q, res) => {

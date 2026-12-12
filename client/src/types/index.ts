@@ -157,7 +157,7 @@ export interface Booking {
   destination_division_id: number
   transport_id: number
   room_id: number
-  customer_code: string
+  customer_code: string | null
   transport_persons: number
   travel_date: string
   departure_time: string | null

@@ -45,7 +45,7 @@ export default function ForgotPassword() {
               If an account exists for <strong>{email}</strong>, a reset code is on its way.
               The code expires in a few minutes.
               <div className="mt-3">
-                <Link to="/reset-password" className="btn btn-primary w-100">
+                <Link to="/reset-password" state={{ email }} className="btn btn-primary w-100">
                   Enter the reset code
                 </Link>
               </div>

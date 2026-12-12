@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Alert, Button, Card, Container, Form } from 'react-bootstrap'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { ErrorState } from '../components/Feedback'
 import { checkPasswordStrength, getPasswordColor, getPasswordFeedback } from '../lib/passwordStrength'
@@ -8,14 +8,35 @@ import { checkPasswordStrength, getPasswordColor, getPasswordFeedback } from '..
 /** Step 2 of the password reset: verify the emailed code and set a new password. */
 export default function ResetPassword() {
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
+  const location = useLocation()
+  const routeEmail = (location.state as { email?: string } | null)?.email || ''
+  const [email, setEmail] = useState(routeEmail)
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resendNotice, setResendNotice] = useState('')
   const [error, setError] = useState('')
 
   const strength = password ? checkPasswordStrength(password) : null
+
+  const resendCode = async () => {
+    setError('')
+    setResendNotice('')
+    setResending(true)
+    try {
+      await api('/auth/forgot', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      })
+      setResendNotice(`If an account exists for ${email}, a new reset code is on its way.`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not resend the reset code')
+    } finally {
+      setResending(false)
+    }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -53,6 +74,7 @@ export default function ResetPassword() {
           </div>
 
           <ErrorState message={error} onDismiss={() => setError('')} />
+          {resendNotice && <Alert variant="success">{resendNotice}</Alert>}
 
           <Form onSubmit={submit}>
             <Form.Group className="mb-3">
@@ -108,11 +130,18 @@ export default function ResetPassword() {
             </Button>
           </Form>
 
-          <Alert variant="warning" className="small mb-3">
-            <i className="bi bi-exclamation-circle me-1" />
-            Reset codes expire quickly. Request a new one from the{' '}
-            <Link to="/forgot-password">forgot password</Link> page if yours has expired.
-          </Alert>
+          <div className="text-center mb-3">
+            <Button
+              type="button"
+              variant="link"
+              className="p-0"
+              onClick={resendCode}
+              disabled={resending || busy || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())}
+            >
+              {resending ? 'Sending reset code…' : 'Send reset code again'}
+            </Button>
+            <div className="small text-muted">Codes expire after five minutes. You can request a new one once per minute.</div>
+          </div>
 
           <div className="text-center text-muted">
             <small>

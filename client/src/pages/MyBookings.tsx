@@ -52,7 +52,7 @@ export default function MyBookings() {
     setActionError('')
     try {
       const result = await api<{ refund: number }>(`/bookings/${target.id}`, { method: 'DELETE' })
-      setNotice(`Booking ${target.customer_code} cancelled. Refund due: ${money(result.refund)}.`)
+      setNotice(`${target.customer_code ? `Booking ${target.customer_code}` : 'Booking'} cancelled. Refund due: ${money(result.refund)}.`)
       setTarget(null)
       await refetch()
     } catch (reason) {
@@ -135,7 +135,9 @@ export default function MyBookings() {
                   {booking.status.charAt(0).toUpperCase() + booking.status.slice(1)}
                 </Badge>
                 <strong>{booking.package || booking.division}</strong>
-                <span className="text-muted small">{booking.customer_code}</span>
+                {booking.status === 'confirmed' && (
+                  <span className="text-muted small">{booking.customer_code}</span>
+                )}
               </div>
               <div className="text-md-end">
                 <div className="fw-bold">{money(booking.final_total)}</div>
@@ -210,7 +212,7 @@ export default function MyBookings() {
         show={Boolean(target)}
         title="Cancel this booking?"
         body={target
-          ? `Booking ${target.customer_code} for ${target.package || target.division} on ${bookingDate(target)} will be cancelled. The estimated refund is ${money(target.refund_preview)}.`
+          ? `${target.customer_code ? `Booking ${target.customer_code}` : 'This booking'} for ${target.package || target.division} on ${bookingDate(target)} will be cancelled. The estimated refund is ${money(target.refund_preview)}.`
           : ''}
         confirmLabel="Yes, cancel it"
         busy={cancelling !== null}

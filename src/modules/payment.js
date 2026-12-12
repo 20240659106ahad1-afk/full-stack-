@@ -76,7 +76,7 @@ r.post('/:id', auth, async (q, res) => {
     console.error('Booking confirmation email error:', e.message);
   }
   res.json({
-    advance, remaining, transaction_id, email_sent,
+    advance, remaining, transaction_id, customer_code: confirmed.customer_code, email_sent,
     sent_to: confirmed.email.replace(/(.).+(@.+)/, '$1***$2'),
   });
 });

@@ -54,14 +54,18 @@ export default function BookingPage() {
   const [error, setError] = useState('')
 
   const [bookingId, setBookingId] = useState<number | null>(editId)
-  const [bookingCode, setBookingCode] = useState('')
   const [notice, setNotice] = useState('')
   const [method, setMethod] = useState('Bkash')
   const [account, setAccount] = useState('')
   const [otp, setOtp] = useState('')
   const [sentTo, setSentTo] = useState('')
   const [showOtp, setShowOtp] = useState(false)
-  const [paymentResult, setPaymentResult] = useState<{ advance: number; remaining: number; transaction_id: string } | null>(null)
+  const [paymentResult, setPaymentResult] = useState<{
+    advance: number
+    remaining: number
+    transaction_id: string
+    customer_code: string
+  } | null>(null)
 
   const selectedTransport = catalog?.transports.find(item => String(item.id) === transportId)
   const selectedAvailability = availability.find(item => String(item.id) === transportId)
@@ -99,7 +103,6 @@ export default function BookingPage() {
     }
 
     if (editBooking) {
-      setBookingCode(editBooking.customer_code)
       if (!draftInitialized.current) {
         setBookingId(editBooking.id)
         setPersons(editBooking.transport_persons)
@@ -243,13 +246,12 @@ export default function BookingPage() {
     try {
       let id = bookingId
       if (!id) {
-        const created = await api<{ id: number; customer_code: string }>('/bookings', {
+        const created = await api<{ id: number }>('/bookings', {
           method: 'POST',
           body: JSON.stringify({ ...payload(), seat_numbers: seatNumbers }),
         })
         id = created.id
         setBookingId(id)
-        setBookingCode(created.customer_code)
       } else if (editId) {
         await api(`/bookings/${id}`, {
           method: 'PUT',
@@ -278,7 +280,12 @@ export default function BookingPage() {
     setLoading(true)
     setError('')
     try {
-      const result = await api<{ advance: number; remaining: number; transaction_id: string }>(`/payments/${bookingId}`, {
+      const result = await api<{
+        advance: number
+        remaining: number
+        transaction_id: string
+        customer_code: string
+      }>(`/payments/${bookingId}`, {
         method: 'POST',
         body: JSON.stringify({ method, account, otp }),
       })
@@ -312,7 +319,7 @@ export default function BookingPage() {
           <Card className="border-0 shadow text-center success-card"><Card.Body className="p-5">
             <i className="bi bi-check-circle-fill text-success" style={{ fontSize: '3rem' }} />
             <h2 className="fw-bold text-success mt-3">Booking confirmed</h2>
-            <p>Booking reference: <strong>{bookingCode}</strong></p>
+            <p>Booking reference: <strong>{paymentResult.customer_code}</strong></p>
             <p>Advance paid: <strong>{money(paymentResult.advance)}</strong></p>
             <p>Remaining due on travel day: <strong>{money(paymentResult.remaining)}</strong></p>
             <p className="small text-muted">Demo transaction: {paymentResult.transaction_id}</p>
@@ -338,7 +345,7 @@ export default function BookingPage() {
       <h1 className="section-title">{editId ? `Update booking: ${pkg.title}` : `Book: ${pkg.title}`}</h1>
       <p className="section-subtitle">
         {editId
-          ? `Update booking ${bookingCode || editId}, review the new quote, then save your changes or request a payment code.`
+          ? 'Review the updated quote, then save your changes or request a payment code.'
           : 'Get a server-calculated quote, pick your seats, and confirm with an email code.'}
       </p>
 
@@ -608,7 +615,6 @@ export default function BookingPage() {
         <Modal.Header closeButton><Modal.Title>Verify your payment</Modal.Title></Modal.Header>
         <Modal.Body>
           <p className="mb-2">A six-digit code was sent to <strong>{sentTo}</strong>. Enter it to confirm your booking.</p>
-          {bookingCode && <p className="mb-2">Booking reference: <strong>{bookingCode}</strong></p>}
           {error && <ErrorState message={error} onDismiss={() => setError('')} />}
           <Form.Control
             inputMode="numeric"
